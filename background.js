@@ -106,7 +106,11 @@ async function ensureOffscreen() {
 async function analyzeRegion(tabId, windowId, requestId, rect, viewport, dpr) {
   await ensureOffscreen();
 
+  const [active] = await chrome.tabs.query({ active: true, windowId });
+  if (!active || active.id !== tabId) throw new Error('تب انتخاب‌شده دیگر فعال نیست.');
   const dataUrl = await captureTab(windowId);
+  const [after] = await chrome.tabs.query({ active: true, windowId });
+  if (!after || after.id !== tabId) throw new Error('تب هنگام عکس‌برداری تغییر کرد.');
 
   const crop = await chrome.runtime.sendMessage({
     type: 'OFF_CROP',
@@ -213,7 +217,9 @@ async function resolvePoint() {
 }
 
 async function doClick() {
+  const current = job;
   const point = await resolvePoint();
+  if (job !== current || current.state !== 'active') return;
 
   if (job.clickMode === 'cdp') {
     await cdpClick(job.tabId, point.x, point.y, job.clickType);
@@ -226,6 +232,7 @@ async function doClick() {
     if (!res || !res.ok) throw new Error((res && res.error) || 'کلیک شبیه‌سازی‌شده ناموفق بود');
   }
 
+  if (job !== current || current.state !== 'active') return;
   job.stats.clicks += 1;
   job.stats.lastPoint = point;
   job.stats.lastClickAt = now();
@@ -265,6 +272,7 @@ async function tick() {
 
   try {
     await doClick();
+    if (!job || job.state !== 'active' || !job.stats.lastPoint) return;
     log(`کلیک ${job.stats.clicks} روی (${Math.round(job.stats.lastPoint.x)}, ${Math.round(job.stats.lastPoint.y)})`);
   } catch (e) {
     job.stats.errors += 1;
@@ -272,6 +280,10 @@ async function tick() {
     if (job.stats.errors > 25) return finish('error', 'خطاهای پیاپی؛ عملیات متوقف شد.');
   }
 
+  if (!job || job.state !== 'active') return;
+  if (job.count > 0 && job.stats.clicks >= job.count) {
+    return finish('done', 'تعداد کلیک‌های تعیین‌شده کامل شد.');
+  }
   const delay = rand(job.minMs, job.maxMs);
   job.stats.nextClickAt = now() + delay;
   await report();
@@ -283,6 +295,9 @@ async function tick() {
 async function startJob(cfg, tabId) {
   if (job && job.state === 'active') throw new Error('یک عملیات در حال اجراست.');
   if (!tabId) throw new Error('تب مبدأ مشخص نیست.');
+  if (!cfg || !cfg.rect || ![cfg.rect.x, cfg.rect.y, cfg.rect.w, cfg.rect.h].every(Number.isFinite) || cfg.rect.w <= 0 || cfg.rect.h <= 0 || !Number.isFinite(cfg.startTs) || !Number.isFinite(cfg.minMs) || !Number.isFinite(cfg.maxMs) || cfg.minMs < 1 || cfg.maxMs < cfg.minMs || !Number.isInteger(cfg.count || 0) || (cfg.count || 0) < 0 || (cfg.endTs && (!Number.isFinite(cfg.endTs) || cfg.endTs <= cfg.startTs))) {
+    throw new Error('تنظیمات زمان‌بندی یا ناحیه معتبر نیست.');
+  }
 
   const tab = await chrome.tabs.get(tabId);
   if (!tab) throw new Error('تب موردنظر پیدا نشد.');
