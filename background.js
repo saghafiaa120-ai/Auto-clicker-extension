@@ -452,7 +452,25 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           }
           return btoa(binary);
         }));
-        return { ok: true, fonts };
+        let logo = null;
+        try {
+          const response = await fetch(chrome.runtime.getURL('icons/Neon Auto Clicker Icon.png'));
+          if (!response.ok) throw new Error('Logo asset unavailable');
+          const bitmap = await createImageBitmap(await response.blob());
+          const canvas = new OffscreenCanvas(96, 96);
+          const ctx = canvas.getContext('2d');
+          const scale = Math.min(96 / bitmap.width, 96 / bitmap.height);
+          const w = bitmap.width * scale, h = bitmap.height * scale;
+          ctx.drawImage(bitmap, (96 - w) / 2, (96 - h) / 2, w, h);
+          bitmap.close();
+          const pixels = ctx.getImageData(0, 0, 96, 96).data;
+          let binary = '';
+          for (let i = 0; i < pixels.length; i += 8192) {
+            binary += String.fromCharCode(...pixels.subarray(i, i + 8192));
+          }
+          logo = btoa(binary);
+        } catch (e) { /* inline icon remains available */ }
+        return { ok: true, fonts, logo };
       }
 
       case 'ACX_ENSURE_CONTENT': {
