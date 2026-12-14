@@ -22,21 +22,21 @@
   "action": {
     "default_title": "اتوکلیکر هوشمند — باز کردن پنل",
     "default_icon": {
-      "16": "icons/icon16.png",
-      "32": "icons/icon32.png",
-      "48": "icons/icon48.png",
-      "128": "icons/icon128.png"
+      "16": "icons/Neon Auto Clicker Icon.png",
+      "32": "icons/Neon Auto Clicker Icon.png",
+      "48": "icons/Neon Auto Clicker Icon.png",
+      "128": "icons/Neon Auto Clicker Icon.png"
     }
   },
   "icons": {
-    "16": "icons/icon16.png",
-    "32": "icons/icon32.png",
-    "48": "icons/icon48.png",
-    "128": "icons/icon128.png"
+    "16": "icons/Neon Auto Clicker Icon.png",
+    "32": "icons/Neon Auto Clicker Icon.png",
+    "48": "icons/Neon Auto Clicker Icon.png",
+    "128": "icons/Neon Auto Clicker Icon.png"
   },
   "web_accessible_resources": [
     {
-      "resources": ["assets/fonts/*"],
+      "resources": ["assets/fonts/*", "icons/Neon Auto Clicker Icon.png"],
       "matches": ["<all_urls>"]
     }
   ],
