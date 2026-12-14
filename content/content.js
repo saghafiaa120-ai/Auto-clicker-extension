@@ -103,11 +103,9 @@
   /* ============================================================ استایل */
 
   const CSS = `
-@font-face{font-family:'Vazirmatn';src:url('__FONT_REG__') format('woff2');font-weight:400;font-display:swap}
-@font-face{font-family:'Vazirmatn';src:url('__FONT_BOLD__') format('woff2');font-weight:700;font-display:swap}
 :host{
   all:initial;position:fixed;z-index:2147483645;top:0;left:0;
-  font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif;
+  font-family:'ACX Vazirmatn',Tahoma,'Segoe UI',sans-serif;
   color-scheme:dark;--bg:#0b1425;--bg2:#132238;--line:#293e59;--fg:#edf4ff;--muted:#a8b9cf;
   --accent:#60a5fa;--accent2:#38bdf8;--ok:#6ee7b7;--warn:#fbbf24;--bad:#fca5a5;
   --shadow:0 24px 60px rgba(0,0,0,.55),0 4px 14px rgba(0,0,0,.35);
@@ -225,7 +223,7 @@
 
   const CSS_OVERLAY = `
 :host{all:initial;position:fixed;inset:0;z-index:2147483646;cursor:crosshair;
-  font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif}
+  font-family:'ACX Vazirmatn',Tahoma,'Segoe UI',sans-serif}
 *{box-sizing:border-box;margin:0;padding:0}
 .layer{position:fixed;inset:0;background:rgba(15,23,42,.38);animation:fade .15s}
 @keyframes fade{from{opacity:0}}
@@ -240,9 +238,60 @@
 .frame span{position:absolute;top:-22px;right:0;background:#24589a;color:#fff;border-radius:7px;padding:2px 7px;font-size:10.5px;font-weight:700;direction:ltr}
 `;
 
-  const FONT_REG = chrome.runtime.getURL('assets/fonts/Vazirmatn-Regular.woff2');
-  const FONT_BOLD = chrome.runtime.getURL('assets/fonts/Vazirmatn-Bold.woff2');
-  const PANEL_CSS = CSS.replace('__FONT_REG__', FONT_REG).replace('__FONT_BOLD__', FONT_BOLD);
+  const PANEL_CSS = CSS + `
+:host{font-synthesis:none}
+.acx{font-family:'ACX Vazirmatn',Tahoma,'Segoe UI',sans-serif;line-height:1.75;max-height:calc(100vh - 24px);display:flex;flex-direction:column}
+.acx button,.acx input,.acx select,.acx textarea{font-family:inherit}
+.hdr{padding:12px 14px;gap:10px;background:linear-gradient(135deg,#10213b,#193756)}
+.logo{width:38px;height:38px;overflow:hidden;border:1px solid #355477}
+.logo canvas,.logo svg{width:100%;height:100%;display:block}
+.logo svg{padding:7px;color:var(--accent)}
+.logo canvas[hidden],.logo svg[hidden]{display:none}
+.ttl h1{font-size:15px;line-height:1.6;letter-spacing:normal}
+.ttl p{font-size:11px;line-height:1.65}
+.steps{padding:12px 14px 5px}
+.body{min-height:0;flex:0 1 auto;padding:16px}
+.hero{gap:7px;padding:4px 4px 6px}
+.hero svg{width:52px;height:52px}
+.hero h2{font-size:15px;line-height:1.65}
+.hero p{font-size:12px;line-height:1.85}
+.btn{min-height:42px}
+.note{line-height:1.85}
+.foot{flex:none}
+`;
+  let logoPixels = null;
+  let uiAssetsPromise = null;
+  function paintLogos() {
+    if (!shadow || !logoPixels) return;
+    shadow.querySelectorAll('.logo canvas').forEach(canvas => {
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.putImageData(new ImageData(logoPixels, 96, 96), 0, 0);
+      canvas.hidden = false;
+      const fallback = canvas.previousElementSibling;
+      if (fallback) fallback.setAttribute('hidden', '');
+    });
+  }
+  function loadUIAssets() {
+    if (uiAssetsPromise) return uiAssetsPromise;
+    uiAssetsPromise = (async () => {
+      const result = await send({type:'ACX_UI_FONTS'});
+      if (!result.ok) throw new Error(result.error || 'UI assets unavailable');
+      if (result.logo) {
+        const bytes = Uint8ClampedArray.from(atob(result.logo), ch => ch.charCodeAt(0));
+        if (bytes.length === 96 * 96 * 4) {
+          logoPixels = bytes;
+          paintLogos();
+        }
+      }
+      await Promise.all(result.fonts.map(async (encoded, i) => {
+        const bytes = Uint8Array.from(atob(encoded), ch => ch.charCodeAt(0));
+        const face = new FontFace('ACX Vazirmatn', bytes.buffer, {weight:i === 0 ? '400' : '700'});
+        document.fonts.add(await face.load());
+      }));
+    })().catch(() => { uiAssetsPromise = null; });
+    return uiAssetsPromise;
+  }
 
   function applyStyle(shadow, css) {
     try {
@@ -263,7 +312,7 @@
   let panelBuilt = false;
 
   const ICON = {
-    logo: `<img src="${chrome.runtime.getURL('icons/Neon Auto Clicker Icon.png')}" alt="" />`,
+    logo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/></svg><canvas width="96" height="96" hidden aria-label="لوگوی اتوکلیکر"></canvas>',
     target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg>',
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>',
     stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
@@ -292,6 +341,7 @@
     window.addEventListener('resize', placePanel);
     render();
     bindPanelEvents();
+    loadUIAssets();
   }
 
   function placePanel() {
@@ -326,6 +376,7 @@
           <button class="ib" data-act="stop" title="توقف">■</button>
           <button class="ib" data-act="min" title="باز کردن">▢</button>
         </div>`;
+      paintLogos();
       return;
     }
 
@@ -353,6 +404,7 @@
       <div class="bar"></div>
       <div class="body">${body}</div>
       <div class="foot"><span>نسخه ۱.۰</span><span>${running ? 'عملیات در حال اجرا' : 'آماده'}</span></div>`;
+    paintLogos();
   }
 
   /* ---------------------------------------------------------- گام ۱ */
