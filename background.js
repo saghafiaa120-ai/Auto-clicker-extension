@@ -440,6 +440,21 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     switch (msg && msg.type) {
+      case 'ACX_UI_FONTS': {
+        if (!sender.tab) return { ok: false };
+        const fonts = await Promise.all(['Regular', 'Bold'].map(async (weight) => {
+          const response = await fetch(chrome.runtime.getURL('assets/fonts/Vazirmatn-' + weight + '.woff2'));
+          if (!response.ok) throw new Error('Font asset unavailable');
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          let binary = '';
+          for (let i = 0; i < bytes.length; i += 8192) {
+            binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+          }
+          return btoa(binary);
+        }));
+        return { ok: true, fonts };
+      }
+
       case 'ACX_ENSURE_CONTENT': {
         await ensureContent(msg.tabId);
         const tab = await chrome.tabs.get(msg.tabId);
