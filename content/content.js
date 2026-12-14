@@ -1,0 +1,1319 @@
+/* اتوکلیکر هوشمند — اسکریپت داخل صفحه
+ * پنل گرافیکی، انتخاب ناحیه با کشیدن کادر، استخراج متن و هماهنگی با موتور کلیک
+ */
+(() => {
+  if (window.__ACX__) return;
+  window.__ACX__ = true;
+
+  /* ============================================================ ابزارها */
+
+  const send = (msg) => new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage(msg, (res) => {
+        if (chrome.runtime.lastError) return resolve({ ok: false, error: chrome.runtime.lastError.message });
+        resolve(res || { ok: false, error: 'پاسخی دریافت نشد' });
+      });
+    } catch (e) {
+      resolve({ ok: false, error: String(e && e.message ? e.message : e) });
+    }
+  });
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const raf2 = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  const FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+  const fa = (v) => String(v).replace(/\d/g, (d) => FA_DIGITS[+d]);
+  const num = (v) => {
+    const s = String(v)
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[^\d.-]/g, '');
+    const n = parseFloat(s);
+    return Number.isFinite(n) ? n : NaN;
+  };
+
+  const pad2 = (n) => String(n).padStart(2, '0');
+  const timeStr = (ts) => {
+    const d = new Date(ts);
+    return fa(`${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`);
+  };
+  const durStr = (ms) => {
+    if (ms == null || !Number.isFinite(ms)) return '—';
+    const total = Math.max(0, Math.round(ms / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return fa(h ? `${h}:${pad2(m)}:${pad2(s)}` : `${pad2(m)}:${pad2(s)}`);
+  };
+
+  const escapeHtml = (s) => String(s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+  const rectToDoc = (r) => ({
+    x: Math.round(r.left + window.scrollX),
+    y: Math.round(r.top + window.scrollY),
+    w: Math.round(r.width),
+    h: Math.round(r.height),
+  });
+
+  /* ============================================================ وضعیت */
+
+  const DEFAULTS = {
+    startNow: true,
+    startTime: '',
+    endTime: '',
+    noEnd: false,
+    count: 20,
+    noCount: false,
+    minMs: 200,
+    maxMs: 600,
+    clickType: 'left',
+    target: 'random',
+    clickMode: 'cdp',
+  };
+
+  const state = {
+    step: 1,
+    rect: null,        // مختصات سند
+    vpRect: null,      // مختصات دید (viewport)
+    text: '',
+    ocr: { status: 'idle', text: '', confidence: null, progress: 0 },
+    preview: null,
+    truncated: false,
+    requestId: 0,
+    config: { ...DEFAULTS },
+    job: null,
+    minimized: false,
+    pos: null,
+    tab: 'dom',
+  };
+
+  chrome.storage.local.get('acx_config', (d) => {
+    if (d && d.acx_config) state.config = { ...DEFAULTS, ...d.acx_config };
+    if (!state.config.startTime) state.config.startTime = nowTimeStr(10);
+    if (!state.config.endTime) state.config.endTime = nowTimeStr(120);
+    if (panelBuilt) render();
+  });
+  state.config.startTime = nowTimeStr(10);
+  state.config.endTime = nowTimeStr(120);
+  const saveConfig = () => chrome.storage.local.set({ acx_config: state.config });
+
+  /* ============================================================ استایل */
+
+  const CSS = `
+@font-face{font-family:'Vazirmatn';src:url('__FONT_REG__') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'Vazirmatn';src:url('__FONT_BOLD__') format('woff2');font-weight:700;font-display:swap}
+:host{
+  all:initial;position:fixed;z-index:2147483645;top:0;left:0;
+  font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif;
+  --bg:#ffffff;--bg2:#f6f7fb;--line:#e3e6f0;--fg:#111827;--muted:#6b7280;
+  --accent:#4f46e5;--accent2:#7c3aed;--ok:#059669;--warn:#d97706;--bad:#dc2626;
+  --shadow:0 20px 50px rgba(15,23,42,.22),0 4px 14px rgba(15,23,42,.12);
+}
+@media (prefers-color-scheme:dark){
+  :host{--bg:#151823;--bg2:#1c2030;--line:#2b3044;--fg:#eef2ff;--muted:#9aa3b8;
+        --shadow:0 24px 60px rgba(0,0,0,.55),0 4px 14px rgba(0,0,0,.4)}
+}
+*{box-sizing:border-box;margin:0;padding:0}
+.acx{width:376px;max-width:calc(100vw - 24px);background:var(--bg);color:var(--fg);
+  border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden;
+  direction:rtl;text-align:right;font-size:13.5px;line-height:1.75;animation:acxIn .22s ease-out}
+@keyframes acxIn{from{opacity:0;transform:translateY(-8px) scale(.98)}to{opacity:1;transform:none}}
+.hdr{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;padding:12px 14px;
+  display:flex;align-items:center;gap:10px;cursor:move;user-select:none}
+.logo{width:34px;height:34px;border-radius:11px;background:rgba(255,255,255,.18);display:grid;place-items:center;flex:none}
+.logo svg{width:20px;height:20px}
+.ttl{flex:1;min-width:0}
+.ttl h1{font-size:15px;font-weight:700;letter-spacing:-.2px}
+.ttl p{font-size:11px;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ib{width:28px;height:28px;border-radius:9px;border:0;background:rgba(255,255,255,.16);color:#fff;
+  display:grid;place-items:center;cursor:pointer;font-size:15px;line-height:1;transition:.15s}
+.ib:hover{background:rgba(255,255,255,.3)}
+.steps{display:flex;align-items:center;gap:4px;padding:12px 14px 4px}
+.stp{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);flex:1;min-width:0}
+.stp i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-style:normal;
+  font-size:11px;font-weight:700;background:var(--bg2);border:1.5px solid var(--line);color:var(--muted);flex:none;transition:.2s}
+.stp span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stp.on i{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 0 0 4px rgba(79,70,229,.16)}
+.stp.done i{background:#ecfdf5;border-color:#a7f3d0;color:var(--ok)}
+.stp.on span{color:var(--fg);font-weight:700}
+.bar{height:1px;background:var(--line);margin:8px 14px 0}
+.body{padding:14px;max-height:min(70vh,560px);overflow:auto}
+.body::-webkit-scrollbar{width:7px}
+.body::-webkit-scrollbar-thumb{background:var(--line);border-radius:9px}
+.card{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:12px}
+.hero{display:grid;place-items:center;text-align:center;gap:8px;padding:8px 6px 2px}
+.hero svg{width:66px;height:66px}
+.hero h2{font-size:14.5px;font-weight:700}
+.hero p{font-size:12px;color:var(--muted);max-width:260px}
+.btn{width:100%;border:0;border-radius:12px;padding:11px 14px;font:inherit;font-weight:700;font-size:13.5px;
+  cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:.15s;margin-top:10px}
+.btn svg{width:17px;height:17px}
+.btn.pri{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;box-shadow:0 8px 20px rgba(79,70,229,.3)}
+.btn.pri:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.btn.ghost{background:var(--bg2);color:var(--fg);border:1px solid var(--line)}
+.btn.ghost:hover{border-color:var(--accent);color:var(--accent)}
+.btn.danger{background:linear-gradient(135deg,#ef4444,#dc2626);color:#fff;box-shadow:0 8px 20px rgba(220,38,38,.28)}
+.btn:disabled{opacity:.5;cursor:not-allowed;transform:none;filter:none}
+.row{display:flex;gap:8px}
+.row>*{flex:1}
+.lbl{font-size:12px;font-weight:700;margin:12px 0 6px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.lbl small{font-weight:400;color:var(--muted);font-size:11px}
+.inp{width:100%;background:var(--bg);border:1.5px solid var(--line);border-radius:11px;padding:9px 11px;
+  font:inherit;font-size:13px;color:var(--fg);outline:none;transition:.15s;direction:ltr;text-align:center}
+.inp:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,70,229,.14)}
+.seg{display:flex;background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:3px;gap:3px}
+.seg button{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-size:12px;font-weight:700;
+  padding:7px 6px;border-radius:9px;cursor:pointer;transition:.15s}
+.seg button.on{background:var(--accent);color:#fff;box-shadow:0 3px 10px rgba(79,70,229,.3)}
+.chk{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);cursor:pointer;user-select:none}
+.chk input{width:15px;height:15px;accent-color:var(--accent);cursor:pointer}
+.two{display:flex;align-items:center;gap:8px}
+.two span{font-size:11.5px;color:var(--muted);flex:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--muted);border-radius:999px;padding:4px 10px;
+  font:inherit;font-size:11.5px;cursor:pointer;transition:.15s}
+.chip:hover{border-color:var(--accent);color:var(--accent)}
+.chip.auto{background:rgba(79,70,229,.1);border-color:rgba(79,70,229,.35);color:var(--accent);font-weight:700}
+.prev{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:
+  repeating-conic-gradient(var(--bg2) 0% 25%,var(--bg) 0% 50%) 50%/16px 16px;display:grid;place-items:center;min-height:92px;max-height:168px}
+.prev img{max-width:100%;max-height:168px;display:block;object-fit:contain}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.tag{background:var(--bg2);border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11px;color:var(--muted)}
+.tag b{color:var(--fg);font-weight:700}
+.tabs{display:flex;gap:4px;margin:12px 0 6px;background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:3px}
+.tabs button{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-size:12px;font-weight:700;
+  padding:7px 6px;border-radius:9px;cursor:pointer}
+.tabs button.on{background:var(--bg);color:var(--accent);box-shadow:0 2px 8px rgba(15,23,42,.08)}
+.txt{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:74px;max-height:150px;
+  overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.85;unicode-bidi:plaintext}
+.txt.empty{color:var(--muted);display:grid;place-items:center;text-align:center}
+.spin{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
+.spin i{width:15px;height:15px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:sp .7s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.pbar{height:6px;border-radius:9px;background:var(--bg2);overflow:hidden;margin-top:8px;border:1px solid var(--line)}
+.pbar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:9px;transition:width .2s}
+.note{display:flex;gap:8px;align-items:flex-start;background:rgba(217,119,6,.1);border:1px solid rgba(217,119,6,.3);
+  color:var(--warn);border-radius:11px;padding:8px 10px;font-size:11.5px;margin-top:10px}
+.note.ok{background:rgba(5,150,105,.1);border-color:rgba(5,150,105,.3);color:var(--ok)}
+.note.bad{background:rgba(220,38,38,.08);border-color:rgba(220,38,38,.3);color:var(--bad)}
+.note svg{width:15px;height:15px;flex:none;margin-top:2px}
+.sum{font-size:12px;color:var(--muted);background:var(--bg2);border:1px dashed var(--line);border-radius:11px;padding:9px 11px;margin-top:12px}
+.sum b{color:var(--fg)}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
+.stat{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:9px 11px}
+.stat small{display:block;font-size:11px;color:var(--muted)}
+.stat b{font-size:17px;font-weight:700;letter-spacing:-.3px}
+.big{text-align:center;padding:6px 0 2px}
+.big small{font-size:11.5px;color:var(--muted)}
+.big b{display:block;font-size:27px;font-weight:700;letter-spacing:-1px;line-height:1.3}
+.log{margin-top:10px;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:8px 10px;
+  max-height:104px;overflow:auto;font-size:11.5px}
+.log div{display:flex;gap:7px;padding:2px 0;color:var(--muted)}
+.log div b{color:var(--fg);font-weight:700;flex:none}
+.log div.err{color:var(--bad)}
+.log div.ok{color:var(--ok)}
+.log div.warn{color:var(--warn)}
+.foot{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;border-top:1px solid var(--line);
+  font-size:10.5px;color:var(--muted);background:var(--bg2)}
+.mini .body,.mini .steps,.mini .bar,.mini .foot{display:none}
+.mini .hdr{background:linear-gradient(135deg,#ef4444,#dc2626)}
+.pill{display:flex;align-items:center;gap:8px;padding:10px 14px;font-size:12.5px}
+.pill b{font-weight:700}
+.dot{width:8px;height:8px;border-radius:50%;background:#fff;animation:pulse 1s ease-in-out infinite;flex:none}
+@keyframes pulse{50%{opacity:.35}}
+`;
+
+  const CSS_OVERLAY = `
+:host{all:initial;position:fixed;inset:0;z-index:2147483646;cursor:crosshair;
+  font-family:'Vazirmatn',Tahoma,'Segoe UI',sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+.layer{position:fixed;inset:0;background:rgba(15,23,42,.38);animation:fade .15s}
+@keyframes fade{from{opacity:0}}
+.box{position:fixed;border:2px solid #6366f1;border-radius:4px;box-shadow:0 0 0 9999px rgba(15,23,42,.38),0 0 0 1px rgba(255,255,255,.6)}
+.gh{position:fixed;background:rgba(99,102,241,.35);pointer-events:none}
+.hint{position:fixed;top:18px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;border-radius:999px;
+  padding:9px 18px;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,.35);pointer-events:none;white-space:nowrap}
+.badge{position:fixed;background:#4f46e5;color:#fff;border-radius:8px;padding:3px 8px;font-size:11.5px;font-weight:700;
+  pointer-events:none;box-shadow:0 6px 16px rgba(79,70,229,.4);direction:ltr}
+.frame{position:fixed;border:2px dashed #6366f1;border-radius:6px;pointer-events:none;
+  box-shadow:0 0 0 3px rgba(99,102,241,.12);transition:opacity .2s}
+.frame span{position:absolute;top:-22px;right:0;background:#4f46e5;color:#fff;border-radius:7px;padding:2px 7px;font-size:10.5px;font-weight:700;direction:ltr}
+`;
+
+  const FONT_REG = chrome.runtime.getURL('assets/fonts/Vazirmatn-Regular.woff2');
+  const FONT_BOLD = chrome.runtime.getURL('assets/fonts/Vazirmatn-Bold.woff2');
+  const PANEL_CSS = CSS.replace('__FONT_REG__', FONT_REG).replace('__FONT_BOLD__', FONT_BOLD);
+
+  function applyStyle(shadow, css) {
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(css);
+      shadow.adoptedStyleSheets = [sheet];
+    } catch (e) {
+      const st = document.createElement('style');
+      st.textContent = css;
+      shadow.appendChild(st);
+    }
+  }
+
+  /* ============================================================ پنل */
+
+  let host = null;
+  let shadow = null;
+  let panelBuilt = false;
+
+  const ICON = {
+    logo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 8-6 2-2 6z"/><path d="M3 21l3-3"/></svg>',
+    target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg>',
+    play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>',
+    stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
+    check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>',
+    redo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
+  };
+
+  function buildPanel() {
+    if (panelBuilt) return;
+    panelBuilt = true;
+
+    host = document.createElement('div');
+    host.setAttribute('data-acx-ignore', '1');
+    host.style.cssText = 'position:fixed;z-index:2147483645;top:18px;left:18px;';
+    shadow = host.attachShadow({ mode: 'open' });
+    applyStyle(shadow, PANEL_CSS);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'acx';
+    shadow.appendChild(wrap);
+    (document.documentElement || document.body).appendChild(host);
+
+    placePanel();
+    window.addEventListener('resize', placePanel);
+    render();
+    bindPanelEvents();
+  }
+
+  function placePanel() {
+    if (!host) return;
+    if (state.pos) {
+      host.style.left = clamp(state.pos.x, 6, window.innerWidth - 200) + 'px';
+      host.style.top = clamp(state.pos.y, 6, window.innerHeight - 60) + 'px';
+      return;
+    }
+    const w = Math.min(376, window.innerWidth - 24);
+    host.style.left = Math.max(6, window.innerWidth - w - 14) + 'px';
+    host.style.top = '18px';
+  }
+
+  function panelRect() {
+    return host ? host.getBoundingClientRect() : null;
+  }
+
+  function render() {
+    if (!panelBuilt) return;
+    const root = shadow.querySelector('.acx');
+    const running = state.job && state.job.state === 'active';
+
+    root.className = 'acx' + (state.minimized ? ' mini' : '');
+
+    if (state.minimized && running) {
+      const j = state.job;
+      root.innerHTML = `
+        <div class="hdr" data-act="drag">
+          <div class="logo">${ICON.logo}</div>
+          <div class="ttl"><h1>در حال کلیک‌زنی</h1><p>${fa(j.stats.clicks)} کلیک انجام شده</p></div>
+          <button class="ib" data-act="stop" title="توقف">■</button>
+          <button class="ib" data-act="min" title="باز کردن">▢</button>
+        </div>`;
+      return;
+    }
+
+    const steps = ['انتخاب', 'تأیید', 'زمان‌بندی', 'اجرا'];
+    const stepper = steps.map((s, i) => {
+      const n = i + 1;
+      const cls = n === state.step ? 'on' : (n < state.step ? 'done' : '');
+      return `<div class="stp ${cls}"><i>${n < state.step ? '✓' : fa(n)}</i><span>${s}</span></div>`;
+    }).join('');
+
+    let body = '';
+    if (state.step === 1) body = step1();
+    else if (state.step === 2) body = step2();
+    else if (state.step === 3) body = step3();
+    else body = step4();
+
+    root.innerHTML = `
+      <div class="hdr" data-act="drag">
+        <div class="logo">${ICON.logo}</div>
+        <div class="ttl"><h1>اتوکلیکر هوشمند</h1><p>انتخاب ناحیه • زمان‌بندی • اجرا</p></div>
+        <button class="ib" data-act="min" title="کوچک‌کردن">—</button>
+        <button class="ib" data-act="close" title="بستن">×</button>
+      </div>
+      <div class="steps">${stepper}</div>
+      <div class="bar"></div>
+      <div class="body">${body}</div>
+      <div class="foot"><span>نسخه ۱.۰</span><span>${running ? 'عملیات در حال اجرا' : 'آماده'}</span></div>`;
+  }
+
+  /* ---------------------------------------------------------- گام ۱ */
+
+  function step1() {
+    return `
+      <div class="hero">
+        ${ICON.target}
+        <h2>محدوده کلیک را مشخص کنید</h2>
+        <p>روی دکمه زیر بزنید و سپس با ماوس یک کادر دور بخش دلخواه صفحه بکشید.</p>
+      </div>
+      <button class="btn pri" data-act="select">${ICON.target}<span>انتخاب ناحیه روی صفحه</span></button>
+      <div class="note"><span>${ICON.warn}</span><span>پنل هنگام انتخاب موقتاً پنهان می‌شود تا کادر دقیق‌تری بکشید. با کلید Esc می‌توانید لغو کنید.</span></div>`;
+  }
+
+  /* ---------------------------------------------------------- گام ۲ */
+
+  function step2() {
+    const r = state.rect;
+    const ocr = state.ocr;
+    const tab = state.tab;
+
+    let content;
+    if (tab === 'dom') {
+      content = state.text
+        ? `<div class="txt" id="acx-text">${escapeHtml(state.text)}</div>`
+        : `<div class="txt empty">متنی در این ناحیه پیدا نشد.<br>اگر متن داخل تصویر است، تب OCR را ببینید.</div>`;
+    } else if (ocr.status === 'loading') {
+      content = `<div class="txt empty"><div class="spin"><i></i><span>در حال خواندن متن از روی تصویر… ${fa(Math.round((ocr.progress || 0) * 100))}٪</span></div></div>`;
+    } else if (ocr.status === 'error') {
+      content = `<div class="txt empty">خطا در OCR: ${escapeHtml(ocr.error || 'نامشخص')}</div>`;
+    } else if (ocr.text) {
+      content = `<div class="txt" id="acx-text">${escapeHtml(ocr.text)}</div>`;
+    } else {
+      content = `<div class="txt empty">متنی از روی تصویر تشخیص داده نشد.</div>`;
+    }
+
+    const copyBtn = (tab === 'dom' ? state.text : ocr.text)
+      ? `<button class="chip" data-act="copy">${ICON.copy} کپی متن</button>` : '';
+
+    return `
+      <div class="lbl"><span>پیش‌نمایش ناحیه انتخابی</span></div>
+      <div class="prev">${state.preview ? `<img src="${state.preview}" alt="پیش‌نمایش">` : '<span style="color:var(--muted);font-size:12px">در حال آماده‌سازی…</span>'}</div>
+      <div class="meta">
+        <span class="tag">ابعاد: <b>${fa(r.w)} × ${fa(r.h)}</b> پیکسل</span>
+        <span class="tag">موقعیت: <b>${fa(r.x)} , ${fa(r.y)}</b></span>
+      </div>
+      ${state.truncated ? `<div class="note"><span>${ICON.warn}</span><span>بخشی از ناحیه بیرون از محدوده قابل‌مشاهده صفحه بود؛ تصویر و OCR ناقص است.</span></div>` : ''}
+
+      <div class="lbl"><span>متن داخل ناحیه</span>${copyBtn}</div>
+      <div class="tabs">
+        <button data-act="tab" data-tab="dom" class="${tab === 'dom' ? 'on' : ''}">متن صفحه</button>
+        <button data-act="tab" data-tab="ocr" class="${tab === 'ocr' ? 'on' : ''}">متن تصویر (OCR)</button>
+      </div>
+      ${content}
+
+      <div class="note ok"><span>${ICON.check}</span><span>آیا این ناحیه را تأیید می‌کنید؟ پس از تأیید، زمان‌بندی کلیک‌ها را تنظیم می‌کنید.</span></div>
+      <button class="btn pri" data-act="confirm">${ICON.check}<span>تأیید و ادامه</span></button>
+      <div class="row">
+        <button class="btn ghost" data-act="select">${ICON.redo}<span>انتخاب مجدد</span></button>
+        <button class="btn ghost" data-act="cancel">لغو</button>
+      </div>`;
+  }
+
+  /* ---------------------------------------------------------- گام ۳ */
+
+  function step3() {
+    const c = state.config;
+    const r = state.rect;
+    return `
+      <div class="card">
+        <div style="font-size:12px;color:var(--muted)">ناحیه تأییدشده</div>
+        <div style="font-weight:700;margin-top:2px">${fa(r.w)} × ${fa(r.h)} پیکسل — موقعیت (${fa(r.x)} , ${fa(r.y)})</div>
+      </div>
+
+      <div class="lbl"><span>زمان شروع</span>
+        <label class="chk"><input type="checkbox" data-f="startNow" ${c.startNow ? 'checked' : ''}><span>همین الان</span></label>
+      </div>
+      <input class="inp" type="time" step="1" data-f="startTime" value="${c.startTime}" ${c.startNow ? 'disabled style="opacity:.45"' : ''}>
+
+      <div class="lbl"><span>زمان پایان</span>
+        <label class="chk"><input type="checkbox" data-f="noEnd" ${c.noEnd ? 'checked' : ''}><span>بدون محدودیت زمانی</span></label>
+      </div>
+      <input class="inp" type="time" step="1" data-f="endTime" value="${c.endTime}" ${c.noEnd ? 'disabled style="opacity:.45"' : ''}>
+
+      <div class="lbl"><span>تعداد کلیک</span>
+        <label class="chk"><input type="checkbox" data-f="noCount" ${c.noCount ? 'checked' : ''}><span>بدون محدودیت تعداد</span></label>
+      </div>
+      <input class="inp" type="number" min="1" step="1" data-f="count" value="${c.count}" ${c.noCount ? 'disabled style="opacity:.45"' : ''}>
+
+      <div class="lbl"><span>فاصله بین ضربه‌ها</span><small>میلی‌ثانیه • تصادفی</small></div>
+      <div class="two">
+        <input class="inp" type="number" min="10" step="10" data-f="minMs" value="${c.minMs}">
+        <span>تا</span>
+        <input class="inp" type="number" min="10" step="10" data-f="maxMs" value="${c.maxMs}">
+      </div>
+      <div class="chips">
+        <button class="chip" data-preset="60,180">سریع</button>
+        <button class="chip" data-preset="200,600">معمولی</button>
+        <button class="chip" data-preset="800,2400">آهسته</button>
+        <button class="chip auto" data-act="auto">تنظیم خودکار بر اساس زمان و تعداد</button>
+      </div>
+
+      <div class="lbl"><span>نوع کلیک</span></div>
+      <div class="seg" data-seg="clickType">
+        <button data-v="left" class="${c.clickType === 'left' ? 'on' : ''}">چپ</button>
+        <button data-v="double" class="${c.clickType === 'double' ? 'on' : ''}">دبل</button>
+        <button data-v="right" class="${c.clickType === 'right' ? 'on' : ''}">راست</button>
+      </div>
+
+      <div class="lbl"><span>محل کلیک در ناحیه</span></div>
+      <div class="seg" data-seg="target">
+        <button data-v="random" class="${c.target === 'random' ? 'on' : ''}">تصادفی</button>
+        <button data-v="center" class="${c.target === 'center' ? 'on' : ''}">مرکز</button>
+      </div>
+
+      <div class="lbl"><span>روش اجرای کلیک</span></div>
+      <div class="seg" data-seg="clickMode">
+        <button data-v="cdp" class="${c.clickMode === 'cdp' ? 'on' : ''}">واقعی مرورگر</button>
+        <button data-v="sim" class="${c.clickMode === 'sim' ? 'on' : ''}">شبیه‌سازی</button>
+      </div>
+      <div class="note"><span>${ICON.warn}</span><span>حالت «واقعی مرورگر» کلیک‌های واقعی سیستمی می‌فرستد (نوار زرد دیباگر بالای صفحه ظاهر می‌شود). اگر سایتی به کلیک شبیه‌سازی‌شده واکنش نداد، حالت واقعی را انتخاب کنید.</span></div>
+
+      <div id="acx-summary" class="sum"></div>
+      <div id="acx-err"></div>
+
+      <button class="btn pri" data-act="start">${ICON.play}<span>شروع عملیات</span></button>
+      <button class="btn ghost" data-act="back2">بازگشت به تأیید ناحیه</button>`;
+  }
+
+  /* ---------------------------------------------------------- گام ۴ */
+
+  function step4() {
+    const j = state.job;
+    if (!j) {
+      return `<div class="hero">${ICON.target}<h2>عملیاتی ثبت نشده</h2>
+        <p>برای شروع، ابتدا یک ناحیه از صفحه انتخاب کنید.</p></div>
+        <button class="btn pri" data-act="select">${ICON.target}<span>انتخاب ناحیه</span></button>`;
+    }
+
+    const s = j.stats;
+    const active = j.state === 'active';
+    const t = Date.now();
+
+    let head;
+    if (active && j.phase === 'waiting') {
+      head = `<div class="big"><small>شروع تا</small><b>${durStr(j.startTs - t)}</b>
+        <small>ساعت ${timeStr(j.startTs)}</small></div>`;
+    } else if (active) {
+      head = `<div class="big"><small>ضربه بعدی تا</small><b>${durStr(s.nextClickAt - t)}</b>
+        <small>${j.count ? `${fa(s.clicks)} از ${fa(j.count)} کلیک` : 'بدون محدودیت تعداد'}</small></div>`;
+    } else {
+      head = `<div class="big"><small>${j.state === 'done' ? 'پایان یافت' : (j.state === 'stopped' ? 'متوقف شد' : 'خطا')}</small>
+        <b>${fa(s.clicks)} کلیک</b><small>${escapeHtml(j.finishReason || '')}</small></div>`;
+    }
+
+    let pct = 0;
+    if (j.count > 0) pct = Math.min(100, (s.clicks / j.count) * 100);
+    else if (j.endTs) pct = Math.min(100, ((t - j.startTs) / (j.endTs - j.startTs)) * 100);
+
+    const elapsed = s.startedAt ? ((active ? t : (j.finishedAt || t)) - s.startedAt) : 0;
+    const remaining = j.endTs ? durStr(j.endTs - t) : '—';
+
+    const logs = (j.logs || []).slice(0, 25).map((l) =>
+      `<div class="${l.kind}"><b>${timeStr(l.t)}</b><span>${escapeHtml(l.msg)}</span></div>`).join('');
+
+    return `
+      ${head}
+      <div class="pbar"><i style="width:${pct.toFixed(1)}%"></i></div>
+      <div class="stats">
+        <div class="stat"><small>کلیک انجام‌شده</small><b>${fa(s.clicks)}</b></div>
+        <div class="stat"><small>زمان سپری‌شده</small><b>${durStr(elapsed)}</b></div>
+        <div class="stat"><small>مانده تا پایان</small><b>${j.endTs ? remaining : '—'}</b></div>
+        <div class="stat"><small>خطاها</small><b>${fa(s.errors)}</b></div>
+      </div>
+      ${logs ? `<div class="log">${logs}</div>` : ''}
+      ${active
+        ? `<button class="btn danger" data-act="stop">${ICON.stop}<span>توقف عملیات</span></button>`
+        : `<button class="btn pri" data-act="select">${ICON.target}<span>عملیات جدید</span></button>
+           <button class="btn ghost" data-act="back3">ویرایش زمان‌بندی</button>`}`;
+  }
+
+  /* ---------------------------------------------------------- رویدادهای پنل */
+
+  function bindPanelEvents() {
+    shadow.addEventListener('click', (e) => {
+      const seg = e.target.closest('[data-seg]');
+      if (seg && e.target.dataset.v) {
+        state.config[seg.dataset.seg] = e.target.dataset.v;
+        saveConfig();
+        render();
+        return;
+      }
+
+      const preset = e.target.closest('[data-preset]');
+      if (preset) {
+        const [a, b] = preset.dataset.preset.split(',').map(Number);
+        state.config.minMs = a;
+        state.config.maxMs = b;
+        saveConfig();
+        render();
+        return;
+      }
+
+      const act = e.target.closest('[data-act]');
+      if (!act) return;
+      const a = act.dataset.act;
+      if (a === 'select') startSelection();
+      else if (a === 'confirm') { state.step = 3; render(); updateSummary(); }
+      else if (a === 'cancel') { clearRegion(); state.step = 1; render(); }
+      else if (a === 'back2') { state.step = 2; render(); }
+      else if (a === 'back3') { state.step = 3; render(); updateSummary(); }
+      else if (a === 'tab') { state.tab = act.dataset.tab; render(); }
+      else if (a === 'copy') copyText();
+      else if (a === 'auto') autoInterval();
+      else if (a === 'start') startJob();
+      else if (a === 'stop') stopJob();
+      else if (a === 'min') { state.minimized = !state.minimized; render(); }
+      else if (a === 'close') destroyPanel();
+    });
+
+    shadow.addEventListener('input', onFieldChange);
+    shadow.addEventListener('change', onFieldChange);
+
+    // جابه‌جایی پنل
+    let drag = null;
+    shadow.addEventListener('pointerdown', (e) => {
+      const h = e.target.closest('[data-act="drag"]');
+      if (!h || e.target.closest('button')) return;
+      const r = host.getBoundingClientRect();
+      drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+      h.setPointerCapture(e.pointerId);
+    });
+    shadow.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      state.pos = { x: e.clientX - drag.dx, y: e.clientY - drag.dy };
+      placePanel();
+    });
+    shadow.addEventListener('pointerup', () => { drag = null; });
+  }
+
+  function onFieldChange(e) {
+    const f = e.target.dataset && e.target.dataset.f;
+    if (!f) return;
+    const c = state.config;
+
+    if (e.target.type === 'checkbox') {
+      c[f] = e.target.checked;
+      if (f === 'startNow' && !c.startNow && !c.startTime) c.startTime = nowTimeStr();
+      if (f === 'noEnd' && !c.noEnd && !c.endTime) c.endTime = nowTimeStr(120);
+      saveConfig();
+      render();
+      updateSummary();
+      return;
+    }
+
+    if (f === 'startTime' || f === 'endTime') {
+      c[f] = e.target.value;
+    } else {
+      const v = num(e.target.value);
+      if (Number.isFinite(v)) c[f] = v;
+    }
+    saveConfig();
+    updateSummary();
+  }
+
+  function nowTimeStr(offsetSec = 0) {
+    const d = new Date(Date.now() + offsetSec * 1000);
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  }
+
+  function copyText() {
+    const t = state.tab === 'dom' ? state.text : state.ocr.text;
+    if (!t) return;
+    navigator.clipboard.writeText(t).then(() => {
+      const el = shadow.querySelector('.txt');
+      if (el) {
+        const old = el.style.outline;
+        el.style.outline = '2px solid var(--ok)';
+        setTimeout(() => { el.style.outline = old; }, 700);
+      }
+    }).catch(() => {});
+  }
+
+  /* ---------------------------------------------------------- محاسبه زمان‌بندی */
+
+  function parseTimeToday(str, baseTs) {
+    if (!str) return null;
+    const parts = str.split(':').map(Number);
+    if (parts.length < 2 || parts.some((n) => !Number.isFinite(n))) return null;
+    const d = new Date(baseTs);
+    d.setHours(parts[0] || 0, parts[1] || 0, parts[2] || 0, 0);
+    return d.getTime();
+  }
+
+  function computeSchedule() {
+    const c = state.config;
+    const nowTs = Date.now();
+    const notes = [];
+
+    let startTs;
+    if (c.startNow) {
+      startTs = nowTs;
+    } else {
+      startTs = parseTimeToday(c.startTime, nowTs);
+      if (startTs == null) return { error: 'زمان شروع را وارد کنید.' };
+      if (startTs < nowTs) {
+        startTs = nowTs;
+        notes.push('زمان شروع گذشته بود؛ عملیات بلافاصله آغاز می‌شود.');
+      }
+    }
+
+    let endTs = null;
+    if (!c.noEnd) {
+      endTs = parseTimeToday(c.endTime, startTs);
+      if (endTs == null) return { error: 'زمان پایان را وارد کنید.' };
+      if (endTs <= startTs) endTs += 86400000;
+      if (endTs <= nowTs) return { error: 'زمان پایان در گذشته است.' };
+    }
+
+    const count = c.noCount ? 0 : Math.round(num(c.count));
+    if (!c.noCount && (!Number.isFinite(count) || count < 1)) return { error: 'تعداد کلیک باید حداقل ۱ باشد.' };
+
+    if (c.noEnd && c.noCount) return { error: 'حداقل یکی از «زمان پایان» یا «تعداد کلیک» باید محدود باشد.' };
+
+    const minMs = Math.round(num(c.minMs));
+    const maxMs = Math.round(num(c.maxMs));
+    if (!Number.isFinite(minMs) || !Number.isFinite(maxMs) || minMs < 10 || maxMs < 10) {
+      return { error: 'فاصله بین ضربه‌ها باید حداقل ۱۰ میلی‌ثانیه باشد.' };
+    }
+    if (minMs > maxMs) return { error: 'حداقل فاصله نمی‌تواند بزرگ‌تر از حداکثر باشد.' };
+
+    return { startTs, endTs, count, minMs, maxMs, notes };
+  }
+
+  function updateSummary() {
+    const el = shadow && shadow.querySelector('#acx-summary');
+    const errBox = shadow && shadow.querySelector('#acx-err');
+    if (!el || !errBox) return;
+
+    const s = computeSchedule();
+    if (s.error) {
+      el.innerHTML = 'خلاصه زمان‌بندی پس از تکمیل فیلدها نمایش داده می‌شود.';
+      errBox.innerHTML = `<div class="note bad"><span>${ICON.warn}</span><span>${escapeHtml(s.error)}</span></div>`;
+      return;
+    }
+
+    const avg = (s.minMs + s.maxMs) / 2;
+    const parts = [];
+    parts.push(`شروع: <b>${s.startTs <= Date.now() ? 'همین الان' : timeStr(s.startTs)}</b>`);
+    parts.push(`پایان: <b>${s.endTs ? timeStr(s.endTs) : 'ندارد'}</b>`);
+    parts.push(`تعداد: <b>${s.count ? fa(s.count) + ' کلیک' : 'نامحدود'}</b>`);
+    parts.push(`فاصله: <b>${fa(s.minMs)} تا ${fa(s.maxMs)}</b> میلی‌ثانیه`);
+    if (s.endTs) {
+      const est = Math.floor((s.endTs - s.startTs) / avg);
+      parts.push(`تخمین کلیک در این بازه: <b>${fa(est)}</b>`);
+    } else if (s.count) {
+      parts.push(`مدت تخمینی: <b>${durStr(s.count * avg)}</b>`);
+    }
+
+    errBox.innerHTML = s.notes.length
+      ? `<div class="note"><span>${ICON.warn}</span><span>${escapeHtml(s.notes.join(' '))}</span></div>` : '';
+    el.innerHTML = parts.join(' • ');
+  }
+
+  function autoInterval() {
+    const c = state.config;
+    const nowTs = Date.now();
+    const startTs = c.startNow ? nowTs : (parseTimeToday(c.startTime, nowTs) || nowTs);
+    let endTs = c.noEnd ? null : parseTimeToday(c.endTime, startTs);
+    if (endTs && endTs <= startTs) endTs += 86400000;
+    const count = c.noCount ? 0 : Math.round(num(c.count));
+
+    if (!endTs || !count) {
+      const box = shadow.querySelector('#acx-err');
+      if (box) box.innerHTML = `<div class="note"><span>${ICON.warn}</span><span>برای تنظیم خودکار، هم «زمان پایان» و هم «تعداد کلیک» باید مشخص باشند.</span></div>`;
+      return;
+    }
+
+    const avg = Math.max(10, (endTs - startTs) / count);
+    c.minMs = Math.max(10, Math.round(avg * 0.7));
+    c.maxMs = Math.max(c.minMs + 10, Math.round(avg * 1.3));
+    saveConfig();
+    render();
+    updateSummary();
+  }
+
+  /* ============================================================ انتخاب ناحیه */
+
+  let ovHost = null;
+  let frameEl = null;
+
+  function startSelection() {
+    clearRegion();
+    destroyOverlay();
+
+    if (host) host.style.visibility = 'hidden';
+
+    ovHost = document.createElement('div');
+    ovHost.setAttribute('data-acx-ignore', '1');
+    const sh = ovHost.attachShadow({ mode: 'open' });
+    applyStyle(sh, CSS_OVERLAY);
+    sh.innerHTML = `
+      <div class="layer"></div>
+      <div class="gh" id="acx-gh"></div>
+      <div class="gv" style="position:fixed;background:rgba(99,102,241,.35);pointer-events:none" id="acx-gv"></div>
+      <div class="box" id="acx-box" style="display:none"></div>
+      <div class="badge" id="acx-badge" style="display:none"></div>
+      <div class="hint">با ماوس کادر بکشید • رها کنید تا ثبت شود • Esc برای لغو</div>`;
+    (document.documentElement || document.body).appendChild(ovHost);
+
+    const box = sh.getElementById("acx-box");
+    const badge = sh.getElementById("acx-badge");
+    const gh = sh.getElementById("acx-gh");
+    const gv = sh.getElementById("acx-gv");
+    let start = null;
+
+    const paint = (x, y) => {
+      const left = Math.min(start.x, x);
+      const top = Math.min(start.y, y);
+      const w = Math.abs(x - start.x);
+      const h = Math.abs(y - start.y);
+      box.style.cssText = `display:block;left:${left}px;top:${top}px;width:${w}px;height:${h}px`;
+      badge.style.cssText = `display:block;left:${left}px;top:${Math.max(4, top - 26)}px`;
+      badge.textContent = `${w} × ${h}`;
+    };
+
+    const onDown = (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      start = { x: e.clientX, y: e.clientY };
+      ovHost.setPointerCapture(e.pointerId);
+      paint(start.x, start.y);
+    };
+
+    const onMove = (e) => {
+      gh.style.cssText = `left:0;right:0;top:${e.clientY}px;height:1px`;
+      gv.style.cssText = `top:0;bottom:0;left:${e.clientX}px;width:1px`;
+      if (start) paint(e.clientX, e.clientY);
+    };
+
+    const onUp = (e) => {
+      if (!start) return;
+      const left = Math.min(start.x, e.clientX);
+      const top = Math.min(start.y, e.clientY);
+      const w = Math.abs(e.clientX - start.x);
+      const h = Math.abs(e.clientY - start.y);
+      start = null;
+
+      if (w < 8 || h < 8) {
+        box.style.display = 'none';
+        badge.style.display = 'none';
+        const hint = sh.querySelector('.hint');
+        hint.textContent = 'ناحیه خیلی کوچک است — دوباره بکشید';
+        setTimeout(() => { hint.textContent = 'با ماوس کادر بکشید • رها کنید تا ثبت شود • Esc برای لغو'; }, 1400);
+        return;
+      }
+
+      const vp = { x: Math.round(left), y: Math.round(top), w: Math.round(w), h: Math.round(h) };
+      finishSelection(vp);
+    };
+
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelSelection();
+      }
+    };
+
+    ovHost.addEventListener('pointerdown', onDown);
+    ovHost.addEventListener('pointermove', onMove);
+    ovHost.addEventListener('pointerup', onUp);
+    window.addEventListener('keydown', onKey, true);
+
+    ovHost._cleanup = () => {
+      window.removeEventListener('keydown', onKey, true);
+      ovHost.removeEventListener('pointerdown', onDown);
+      ovHost.removeEventListener('pointermove', onMove);
+      ovHost.removeEventListener('pointerup', onUp);
+    };
+  }
+
+  function destroyOverlay() {
+    if (ovHost) {
+      if (ovHost._cleanup) ovHost._cleanup();
+      ovHost.remove();
+      ovHost = null;
+    }
+  }
+
+  function cancelSelection() {
+    destroyOverlay();
+    if (host) host.style.visibility = 'visible';
+    state.step = 1;
+    render();
+  }
+
+  async function finishSelection(vp) {
+    destroyOverlay();
+    if (host) host.style.visibility = 'visible';
+
+    state.vpRect = vp;
+    state.rect = rectToDoc({ left: vp.x, top: vp.y, width: vp.w, height: vp.h });
+    state.step = 2;
+    state.tab = 'dom';
+    state.preview = null;
+    state.truncated = false;
+    state.ocr = { status: 'loading', text: '', confidence: null, progress: 0 };
+    state.text = extractText(state.rect);
+    render();
+    drawFrame();
+    await analyzeRegion();
+  }
+
+  /* ---------------------------------------------------------- قاب ناحیه */
+
+  function drawFrame() {
+    if (frameEl) frameEl.remove();
+    if (!state.rect) return;
+
+    frameEl = document.createElement('div');
+    frameEl.setAttribute('data-acx-ignore', '1');
+    frameEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483640;';
+    const sh = frameEl.attachShadow({ mode: 'open' });
+    applyStyle(sh, CSS_OVERLAY);
+    sh.innerHTML = '<div class="frame"><span></span></div>';
+    frameEl._inner = sh.querySelector('.frame');
+    frameEl._label = sh.querySelector('span');
+    (document.documentElement || document.body).appendChild(frameEl);
+
+    const update = () => {
+      if (!frameEl || !state.rect) return;
+      const r = state.rect;
+      const el = frameEl._inner;
+      const vis = r.x + r.w > window.scrollX && r.x < window.scrollX + window.innerWidth
+        && r.y + r.h > window.scrollY && r.y < window.scrollY + window.innerHeight;
+      el.style.opacity = vis ? '1' : '0.25';
+      el.style.left = (r.x - window.scrollX) + 'px';
+      el.style.top = (r.y - window.scrollY) + 'px';
+      el.style.width = r.w + 'px';
+      el.style.height = r.h + 'px';
+      frameEl._label.textContent = `${r.w} × ${r.h}`;
+    };
+    frameEl._update = update;
+    window.addEventListener('scroll', update, true);
+    window.addEventListener('resize', update);
+    update();
+  }
+
+  function clearRegion() {
+    if (frameEl) {
+      window.removeEventListener('scroll', frameEl._update, true);
+      window.removeEventListener('resize', frameEl._update);
+      frameEl.remove();
+      frameEl = null;
+    }
+    state.rect = null;
+    state.vpRect = null;
+    state.text = '';
+    state.preview = null;
+    state.truncated = false;
+    state.ocr = { status: 'idle', text: '', confidence: null, progress: 0 };
+  }
+
+  /* ---------------------------------------------------------- عکس‌برداری + OCR */
+
+  async function analyzeRegion() {
+    const r = state.rect;
+    if (!r) return;
+
+    // ناحیه را به دید بیاور
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    const visX = r.x >= window.scrollX && r.x + r.w <= window.scrollX + window.innerWidth;
+    const visY = r.y >= window.scrollY && r.y + r.h <= window.scrollY + window.innerHeight;
+    if (!visX || !visY) {
+      window.scrollTo({
+        left: Math.max(0, cx - window.innerWidth / 2),
+        top: Math.max(0, cy - window.innerHeight / 2),
+        behavior: 'instant',
+      });
+    }
+    await raf2();
+
+    const vpRect = {
+      x: r.x - window.scrollX,
+      y: r.y - window.scrollY,
+      w: r.w,
+      h: r.h,
+    };
+    const viewport = { w: window.innerWidth, h: window.innerHeight };
+
+    const rid = ++state.requestId;
+    const panelVis = host ? host.style.visibility : '';
+    if (host) host.style.visibility = 'hidden';
+    if (frameEl) frameEl.style.visibility = 'hidden';
+    await raf2();
+    await sleep(90);
+
+    const res = await send({
+      type: 'ACX_ANALYZE',
+      requestId: rid,
+      rect: vpRect,
+      viewport,
+      dpr: window.devicePixelRatio || 1,
+    });
+
+    if (host) host.style.visibility = panelVis;
+    if (frameEl) frameEl.style.visibility = '';
+
+    if (!res || !res.ok) {
+      state.ocr = { status: 'error', text: '', confidence: null, progress: 0, error: (res && res.error) || 'خطا در عکس‌برداری' };
+      if (state.step === 2) render();
+    }
+  }
+
+  /* ============================================================ متن صفحه */
+
+  function visible(el) {
+    const cs = window.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false;
+    return true;
+  }
+
+  function extractText(rect) {
+    const r = {
+      left: rect.x - window.scrollX,
+      top: rect.y - window.scrollY,
+      right: rect.x + rect.w - window.scrollX,
+      bottom: rect.y + rect.h - window.scrollY,
+    };
+
+    const hit = (rc) => rc.width > 0 && rc.height > 0
+      && rc.right > r.left && rc.left < r.right && rc.bottom > r.top && rc.top < r.bottom;
+
+    const items = [];
+    const root = document.body || document.documentElement;
+
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(n) {
+        if (!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        const p = n.parentElement;
+        if (!p) return NodeFilter.FILTER_REJECT;
+        const tag = p.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEMPLATE') return NodeFilter.FILTER_REJECT;
+        if (p.closest('[data-acx-ignore]')) return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+
+    let node;
+    while ((node = walker.nextNode())) {
+      const p = node.parentElement;
+      if (!visible(p)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const rects = range.getClientRects();
+      for (const rc of rects) {
+        if (hit(rc)) {
+          items.push({ text: node.nodeValue.trim(), top: rc.top, left: rc.left });
+          break;
+        }
+      }
+    }
+
+    // متن‌های جایگزین (alt / placeholder / aria-label / title / value)
+    const attrEls = root.querySelectorAll('img[alt],input,textarea,select,[aria-label],[title]');
+    attrEls.forEach((el) => {
+      if (el.closest('[data-acx-ignore]')) return;
+      if (!visible(el)) return;
+      const rc = el.getBoundingClientRect();
+      if (!hit(rc)) return;
+      const val = el.getAttribute('alt') || el.getAttribute('aria-label') || el.getAttribute('placeholder')
+        || el.getAttribute('title') || (el.tagName === 'INPUT' ? el.value : '');
+      if (val && val.trim()) items.push({ text: val.trim(), top: rc.top, left: rc.left, alt: true });
+    });
+
+    items.sort((a, b) => (Math.abs(a.top - b.top) > 5 ? a.top - b.top : a.left - b.left));
+
+    let out = '';
+    let lastTop = null;
+    for (const it of items) {
+      if (lastTop === null || Math.abs(it.top - lastTop) > 5) out += (out ? '\n' : '');
+      else out += ' ';
+      out += it.text;
+      lastTop = it.top;
+    }
+    return out.trim().slice(0, 6000);
+  }
+
+  /* ============================================================ اجرای کلیک */
+
+  async function startJob() {
+    const s = computeSchedule();
+    const box = shadow.querySelector('#acx-err');
+    if (s.error) {
+      if (box) box.innerHTML = `<div class="note bad"><span>${ICON.warn}</span><span>${escapeHtml(s.error)}</span></div>`;
+      return;
+    }
+
+    // اگر پنل روی ناحیه افتاده، جابه‌جایش کن
+    avoidPanel();
+
+    const res = await send({
+      type: 'ACX_START_JOB',
+      config: {
+        rect: state.rect,
+        startTs: s.startTs,
+        endTs: s.endTs,
+        count: s.count,
+        minMs: s.minMs,
+        maxMs: s.maxMs,
+        clickType: state.config.clickType,
+        target: state.config.target,
+        clickMode: state.config.clickMode,
+      },
+    });
+
+    if (!res || !res.ok) {
+      if (box) box.innerHTML = `<div class="note bad"><span>${ICON.warn}</span><span>${escapeHtml((res && res.error) || 'شروع عملیات ناموفق بود')}</span></div>`;
+      return;
+    }
+
+    state.job = res.job;
+    state.step = 4;
+    render();
+  }
+
+  function avoidPanel() {
+    if (!host || !state.rect) return;
+    const p = panelRect();
+    const r = state.rect;
+    const vx = r.x - window.scrollX;
+    const vy = r.y - window.scrollY;
+    const overlap = !(p.right < vx || p.left > vx + r.w || p.bottom < vy || p.top > vy + r.h);
+    if (!overlap) return;
+
+    const candidates = [
+      { x: window.innerWidth - p.width - 14, y: window.innerHeight - p.height - 14 },
+      { x: 14, y: window.innerHeight - p.height - 14 },
+      { x: 14, y: 18 },
+      { x: window.innerWidth - p.width - 14, y: 18 },
+    ];
+    for (const c of candidates) {
+      const free = !(c.x + p.width < vx || c.x > vx + r.w || c.y + p.height < vy || c.y > vy + r.h);
+      if (!free) { state.pos = { x: Math.max(6, c.x), y: Math.max(6, c.y) }; placePanel(); return; }
+    }
+  }
+
+  async function stopJob() {
+    const res = await send({ type: 'ACX_STOP_JOB' });
+    if (res && res.ok) state.job = res.job;
+    render();
+  }
+
+  function pointUnderPanel(x, y) {
+    const p = panelRect();
+    if (!p) return false;
+    return x >= p.left - 2 && x <= p.right + 2 && y >= p.top - 2 && y <= p.bottom + 2;
+  }
+
+  function resolvePoint(rect, mode) {
+    const pad = Math.min(4, rect.w / 4, rect.h / 4);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    for (let i = 0; i < 8; i++) {
+      let px;
+      let py;
+      if (mode === 'center') {
+        px = rect.x + rect.w / 2;
+        py = rect.y + rect.h / 2;
+      } else {
+        px = rect.x + pad + Math.random() * Math.max(1, rect.w - pad * 2);
+        py = rect.y + pad + Math.random() * Math.max(1, rect.h - pad * 2);
+      }
+
+      let cx = px - window.scrollX;
+      let cy = py - window.scrollY;
+
+      if (cx < 0 || cx > vw || cy < 0 || cy > vh) {
+        window.scrollTo({
+          left: Math.max(0, px - vw / 2),
+          top: Math.max(0, py - vh / 2),
+          behavior: 'instant',
+        });
+        cx = px - window.scrollX;
+        cy = py - window.scrollY;
+      }
+
+      cx = clamp(cx, 1, vw - 2);
+      cy = clamp(cy, 1, vh - 2);
+
+      if (mode === 'center' || !pointUnderPanel(cx, cy)) return { x: Math.round(cx), y: Math.round(cy) };
+    }
+
+    if (pointUnderPanel(vw / 2, vh / 2)) throw new Error('پنل روی ناحیه کلیک قرار دارد؛ آن را جابه‌جا کنید.');
+    return { x: Math.round(vw / 2), y: Math.round(vh / 2) };
+  }
+
+  function simClick(point, clickType) {
+    const el = document.elementFromPoint(point.x, point.y);
+    if (!el) return { ok: false, error: 'المانی زیر این نقطه نیست' };
+    if (el.closest && el.closest('[data-acx-ignore]')) return { ok: false, error: 'پنل روی نقطه کلیک قرار دارد' };
+
+    const button = clickType === 'right' ? 2 : 0;
+    const buttonsDown = button === 2 ? 2 : 1;
+
+    const init = (extra) => ({
+      bubbles: true, cancelable: true, composed: true, view: window,
+      clientX: point.x, clientY: point.y,
+      screenX: point.x + window.screenX, screenY: point.y + window.screenY,
+      button, ...extra,
+    });
+
+    const fire = (type, extra) => {
+      const ev = type.startsWith('pointer')
+        ? new PointerEvent(type, init({ ...extra, pointerId: 1, pointerType: 'mouse', isPrimary: true }))
+        : new MouseEvent(type, init(extra));
+      el.dispatchEvent(ev);
+    };
+
+    const once = (detail) => {
+      fire('pointerdown', { buttons: buttonsDown, detail });
+      fire('mousedown', { buttons: buttonsDown, detail });
+      if (el.focus) { try { el.focus({ preventScroll: true }); } catch (e) { /* نادیده */ } }
+      fire('pointerup', { buttons: 0, detail });
+      fire('mouseup', { buttons: 0, detail });
+      if (button === 2) fire('contextmenu', { buttons: 0, detail });
+      else fire('click', { buttons: 0, detail });
+    };
+
+    once(1);
+    if (clickType === 'double') {
+      once(2);
+      fire('dblclick', { buttons: 0, detail: 2 });
+    }
+
+    ripple(point.x, point.y);
+    return { ok: true };
+  }
+
+  function ripple(x, y) {
+    const el = document.createElement('div');
+    el.setAttribute('data-acx-ignore', '1');
+    el.style.cssText = `position:fixed;z-index:2147483644;left:${x - 14}px;top:${y - 14}px;width:28px;height:28px;
+      border-radius:50%;border:2px solid #6366f1;pointer-events:none;opacity:.9;
+      animation:acxRipple .5s ease-out forwards`;
+    const st = document.createElement('style');
+    st.textContent = '@keyframes acxRipple{to{transform:scale(2.4);opacity:0}}';
+    el.appendChild(st);
+    (document.documentElement || document.body).appendChild(el);
+    setTimeout(() => el.remove(), 520);
+  }
+
+  /* ============================================================ پیام‌ها */
+
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (!msg || typeof msg.type !== 'string') return false;
+
+    switch (msg.type) {
+      case 'ACX_PING':
+        sendResponse({ ok: true });
+        return false;
+
+      case 'ACX_TOGGLE_PANEL':
+        if (panelBuilt) destroyPanel();
+        else buildPanel();
+        sendResponse({ ok: true });
+        return false;
+
+      case 'ACX_OPEN_PANEL':
+        if (!panelBuilt) buildPanel();
+        state.minimized = false;
+        render();
+        sendResponse({ ok: true });
+        return false;
+
+      case 'ACX_RESOLVE_POINT':
+        try {
+          sendResponse({ ok: true, point: resolvePoint(msg.rect, msg.mode) });
+        } catch (e) {
+          sendResponse({ ok: false, error: String(e && e.message ? e.message : e) });
+        }
+        return false;
+
+      case 'ACX_SIM_CLICK':
+        sendResponse(simClick(msg.point, msg.clickType));
+        return false;
+
+      case 'ACX_JOB_UPDATE':
+        state.job = msg.job;
+        if (panelBuilt && (state.step === 4 || (state.job && state.job.state === 'active'))) {
+          if (state.step !== 4 && state.job && state.job.state === 'active') state.step = 4;
+          render();
+        }
+        return false;
+
+      case 'ACX_CAPTURE_RESULT':
+        if (msg.requestId === state.requestId) {
+          state.preview = msg.cropUrl;
+          state.truncated = !!msg.truncated;
+          if (state.step === 2) render();
+        }
+        return false;
+
+      case 'ACX_OCR_PROGRESS':
+        if (msg.requestId === state.requestId) {
+          state.ocr.status = 'loading';
+          state.ocr.progress = msg.progress || 0;
+          if (state.step === 2 && state.tab === 'ocr') render();
+        }
+        return false;
+
+      case 'ACX_OCR_RESULT':
+        if (msg.requestId === state.requestId) {
+          state.ocr = msg.ok
+            ? { status: 'done', text: msg.text, confidence: msg.confidence, progress: 1 }
+            : { status: 'error', text: '', confidence: null, progress: 0, error: msg.error };
+          if (state.step === 2) render();
+        }
+        return false;
+
+      default:
+        return false;
+    }
+  });
+
+  /* ---------------------------------------------------------- بستن پنل */
+
+  function destroyPanel() {
+    destroyOverlay();
+    clearRegion();
+    if (host) { host.remove(); host = null; shadow = null; }
+    panelBuilt = false;
+  }
+
+  /* ---------------------------------------------------------- تیک زنده داشبورد */
+
+  setInterval(() => {
+    if (!panelBuilt) return;
+    if (state.job && state.job.state === 'active') {
+      if (state.minimized) {
+        const p = shadow.querySelector('.ttl p');
+        if (p) p.textContent = `${fa(state.job.stats.clicks)} کلیک انجام شده`;
+      } else if (state.step === 4) {
+        render();
+      }
+    }
+  }, 500);
+
+  /* بازگردانی وضعیت در صورت باز بودن عملیات */
+  send({ type: 'ACX_GET_JOB' }).then((res) => {
+    if (res && res.ok && res.job && res.job.state === 'active') {
+      state.job = res.job;
+      state.step = 4;
+      if (panelBuilt) render();
+    }
+  });
+})();
