@@ -124,7 +124,7 @@
 .hdr{background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;padding:12px 14px;
   display:flex;align-items:center;gap:10px;cursor:move;user-select:none}
 .logo{width:34px;height:34px;border-radius:11px;background:rgba(255,255,255,.18);display:grid;place-items:center;flex:none}
-.logo svg{width:20px;height:20px}
+.logo img{width:100%;height:100%;object-fit:contain;border-radius:inherit;display:block}
 .ttl{flex:1;min-width:0}
 .ttl h1{font-size:15px;font-weight:700;letter-spacing:-.2px}
 .ttl p{font-size:11px;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -266,7 +266,7 @@
   let panelBuilt = false;
 
   const ICON = {
-    logo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 8-6 2-2 6z"/><path d="M3 21l3-3"/></svg>',
+    logo: `<img src="${chrome.runtime.getURL('icons/Neon Auto Clicker Icon.png')}" alt="" />`,
     target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4"/></svg>',
     play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>',
     stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
