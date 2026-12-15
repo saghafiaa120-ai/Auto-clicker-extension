@@ -72,6 +72,10 @@
     clickType: 'left',
     target: 'random',
     clickMode: 'cdp',
+    tickMode: false,      // حالت سرخط بورس: کلیک در یک ثانیه دقیق
+    tickTime: '',
+    tickCount: 1,         // تعداد کلیک در همان لحظه
+    repeatDaily: false,   // تکرار روزانه در همین ساعت
   };
 
   const state = {
@@ -94,6 +98,7 @@
     if (d && d.acx_config) state.config = { ...DEFAULTS, ...d.acx_config };
     if (!state.config.startTime) state.config.startTime = nowTimeStr(10);
     if (!state.config.endTime) state.config.endTime = nowTimeStr(120);
+    if (state.config.tickMode && !state.config.tickTime) state.config.tickTime = nowTimeStr(60);
     if (panelBuilt) render();
   });
   state.config.startTime = nowTimeStr(10);
@@ -106,19 +111,31 @@
 :host{
   all:initial;position:fixed;z-index:2147483645;top:0;left:0;
   font-family:'ACX Vazirmatn',Tahoma,'Segoe UI',sans-serif;
-  color-scheme:dark;--bg:#0b1425;--bg2:#132238;--line:#293e59;--fg:#edf4ff;--muted:#a8b9cf;
-  --accent:#60a5fa;--accent2:#38bdf8;--ok:#6ee7b7;--warn:#fbbf24;--bad:#fca5a5;
-  --shadow:0 24px 60px rgba(0,0,0,.55),0 4px 14px rgba(0,0,0,.35);
+  color-scheme:dark;--bg:#0a1222;--bg2:#12233c;--bg3:#0c1a30;--line:#283b57;--line2:#35527a;
+  --fg:#eef4ff;--muted:#9fb2ca;
+  --accent:#5ea8ff;--accent2:#3ec7f6;--ok:#5fe8b2;--warn:#ffc24d;--bad:#ff9d9d;
+  --shadow:0 24px 64px rgba(0,0,0,.6),0 4px 16px rgba(0,0,0,.4);
 }
 
 *{box-sizing:border-box;margin:0;padding:0}
-.acx{width:376px;max-width:calc(100vw - 24px);background:var(--bg);color:var(--fg);
-  border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);overflow:hidden;
-  direction:rtl;text-align:right;font-size:13.5px;line-height:1.75;animation:acxIn .22s ease-out}
+.acx{width:376px;max-width:calc(100vw - 24px);color:var(--fg);
+  border:1px solid var(--line2);border-radius:19px;box-shadow:var(--shadow);overflow:hidden;
+  direction:rtl;text-align:right;font-size:13.5px;line-height:1.75;animation:acxIn .22s ease-out;
+  background:
+    radial-gradient(120% 90% at 0% 0%,rgba(62,199,246,.08),transparent 55%),
+    radial-gradient(120% 80% at 100% 100%,rgba(94,120,255,.08),transparent 55%),
+    linear-gradient(180deg,#0c1b33 0%,#0a1322 100%)}
 @keyframes acxIn{from{opacity:0;transform:translateY(-8px) scale(.98)}to{opacity:1;transform:none}}
-.hdr{background:linear-gradient(135deg,#10213b,#1d3d64);color:#fff;padding:12px 14px;
-  display:flex;align-items:center;gap:10px;cursor:move;user-select:none}
-.logo{width:34px;height:34px;border-radius:11px;background:#0b1425;display:grid;place-items:center;flex:none}
+.hdr{position:relative;background:linear-gradient(135deg,#122b52 0%,#16344f 55%,#1a3a56 100%);
+  color:#fff;padding:13px 14px;display:flex;align-items:center;gap:10px;cursor:move;user-select:none;
+  box-shadow:inset 0 -1px 0 rgba(255,255,255,.08)}
+.hdr::after{content:"";position:absolute;left:14px;right:14px;bottom:-1px;height:2px;border-radius:2px;
+  background:linear-gradient(90deg,transparent,var(--accent2),var(--accent),transparent);opacity:.85}
+.hdr::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.55;
+  background:radial-gradient(70% 90% at 82% 0%,rgba(62,199,246,.16),transparent 60%)}
+.logo{width:36px;height:36px;border-radius:11px;background:linear-gradient(145deg,#0d1830,#16294a);
+  display:grid;place-items:center;flex:none;border:1px solid #2f4a74;
+  box-shadow:0 6px 14px rgba(0,0,0,.35),inset 0 0 12px rgba(94,168,255,.12);position:relative;z-index:1}
 .logo img{width:100%;height:100%;object-fit:contain;border-radius:inherit;display:block}
 .ttl{flex:1;min-width:0}
 .ttl h1{font-size:15px;font-weight:700;letter-spacing:-.2px}
@@ -131,14 +148,32 @@
 .stp i{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-style:normal;
   font-size:11px;font-weight:700;background:var(--bg2);border:1.5px solid var(--line);color:var(--muted);flex:none;transition:.2s}
 .stp span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stp.on i{background:#24589a;border-color:var(--accent);color:#fff;box-shadow:0 0 0 4px rgba(59,130,246,.16)}
+.stp.on i{background:linear-gradient(135deg,#1d5bb8,#1785c0);border-color:#6cc1ff;color:#fff;box-shadow:0 0 0 4px rgba(62,199,246,.18)}
 .stp.done i{background:#12352f;border-color:#24634e;color:var(--ok)}
 .stp.on span{color:var(--fg);font-weight:700}
 .bar{height:1px;background:var(--line);margin:8px 14px 0}
-.body{padding:14px;max-height:min(70vh,560px);overflow:auto}
+.body{padding:14px;max-height:min(70vh,560px);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .body::-webkit-scrollbar{width:7px}
+.body::-webkit-scrollbar-track{background:transparent}
 .body::-webkit-scrollbar-thumb{background:var(--line);border-radius:9px}
-.card{background:var(--bg2);border:1px solid var(--line);border-radius:14px;padding:12px}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.02),transparent 60%),var(--bg2);border:1px solid var(--line);border-radius:14px;padding:12px}
+.card+.card{margin-top:12px}
+.card.mt{margin-top:12px}
+.card.tick{border-color:rgba(62,199,246,.35);background:linear-gradient(150deg,rgba(29,91,184,.16),rgba(23,133,192,.06) 55%,transparent),var(--bg2);box-shadow:inset 0 0 24px rgba(62,199,246,.05)}
+.tick-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.tick-head>div{min-width:0}
+.tick-badge{display:inline-flex;align-items:center;gap:5px;background:rgba(62,199,246,.14);color:var(--accent2);border:1px solid rgba(62,199,246,.35);
+  border-radius:999px;padding:2px 9px;font-size:10.5px;font-weight:700;margin-bottom:6px}
+.tick-badge i{width:6px;height:6px;border-radius:50%;background:var(--accent2);animation:pulse 1s ease-in-out infinite}
+.tick-toggle{flex:none;white-space:nowrap;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px 10px;align-self:flex-start}
+.tick-live{display:flex;align-items:center;gap:7px;margin-top:9px;background:var(--bg);border:1px solid var(--line);border-radius:11px;
+  padding:7px 10px;font-size:11.5px;color:var(--muted);line-height:1.8}
+.tick-live:empty{display:none}
+.tick-live b{color:var(--fg);font-weight:700}
+.tick-live .live-dot{width:7px;height:7px;border-radius:50%;background:var(--accent2);flex:none;animation:pulse 1s ease-in-out infinite}
+.tick-repeat{justify-content:flex-start;align-items:flex-start;margin-top:10px;line-height:1.8}
+.tick-repeat input{margin-top:4px;flex:none}
+.form-sect[hidden]{display:none!important}
 .hero{display:grid;place-items:center;text-align:center;gap:8px;padding:8px 6px 2px}
 .hero svg{width:66px;height:66px;color:var(--accent)}
 .hero h2{font-size:14.5px;font-weight:700}
@@ -146,7 +181,7 @@
 .btn{width:100%;border:0;border-radius:12px;padding:11px 14px;font:inherit;font-weight:700;font-size:13.5px;
   cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:.15s;margin-top:10px}
 .btn svg{width:17px;height:17px}
-.btn.pri{background:linear-gradient(135deg,#24589a,#17648a);color:#fff;box-shadow:0 8px 20px rgba(59,130,246,.3)}
+.btn.pri{background:linear-gradient(135deg,#1d5bb8,#1785c0);color:#fff;box-shadow:0 8px 22px rgba(62,199,246,.32)}
 .btn.pri:hover{filter:brightness(1.08);transform:translateY(-1px)}
 .btn.ghost{background:var(--bg2);color:var(--fg);border:1px solid var(--line)}
 .btn.ghost:hover{border-color:var(--accent);color:var(--accent)}
@@ -159,19 +194,24 @@
 .inp{width:100%;background:var(--bg);border:1.5px solid var(--line);border-radius:11px;padding:9px 11px;
   font:inherit;font-size:13px;color:var(--fg);outline:none;transition:.15s;direction:ltr;text-align:center}
 .inp:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(59,130,246,.14)}
+.inp:disabled{opacity:.45;cursor:not-allowed}
+.inp[type="time"]{padding-block:8px}
+.inp::-webkit-calendar-picker-indicator{opacity:.75;cursor:pointer}
 .seg{display:flex;background:var(--bg2);border:1px solid var(--line);border-radius:11px;padding:3px;gap:3px}
 .seg button{flex:1;border:0;background:transparent;color:var(--muted);font:inherit;font-size:12px;font-weight:700;
   padding:7px 6px;border-radius:9px;cursor:pointer;transition:.15s}
-.seg button.on{background:#24589a;color:#fff;box-shadow:0 3px 10px rgba(59,130,246,.3)}
+.seg button.on{background:linear-gradient(135deg,#1d5bb8,#1785c0);color:#fff;box-shadow:0 3px 10px rgba(62,199,246,.3)}
 .chk{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);cursor:pointer;user-select:none}
 .chk input{width:15px;height:15px;accent-color:var(--accent);cursor:pointer}
 .two{display:flex;align-items:center;gap:8px}
 .two span{font-size:11.5px;color:var(--muted);flex:none}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-.chip{border:1px solid var(--line);background:var(--bg);color:var(--muted);border-radius:999px;padding:4px 10px;
-  font:inherit;font-size:11.5px;cursor:pointer;transition:.15s}
+.chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);background:rgba(255,255,255,.02);color:var(--muted);border-radius:999px;padding:4px 10px;
+  font:inherit;font-size:11.5px;line-height:1.6;cursor:pointer;transition:.15s}
+.chip svg{width:12px;height:12px;flex:none}
 .chip:hover{border-color:var(--accent);color:var(--accent)}
-.chip.auto{background:rgba(59,130,246,.1);border-color:rgba(59,130,246,.35);color:var(--accent);font-weight:700}
+.chip.auto{background:rgba(62,199,246,.12);border-color:rgba(62,199,246,.4);color:var(--accent2);font-weight:700}
+.acx button:focus-visible{outline:2px solid var(--accent2);outline-offset:2px}
 .prev{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:
   repeating-conic-gradient(var(--bg2) 0% 25%,var(--bg) 0% 50%) 50%/16px 16px;display:grid;place-items:center;min-height:92px;max-height:168px}
 .prev img{max-width:100%;max-height:168px;display:block;object-fit:contain}
@@ -183,7 +223,11 @@
   padding:7px 6px;border-radius:9px;cursor:pointer}
 .tabs button.on{background:var(--bg);color:var(--accent);box-shadow:0 2px 8px rgba(15,23,42,.08)}
 .txt{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:10px 12px;min-height:74px;max-height:150px;
-  overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.85;unicode-bidi:plaintext}
+  overflow:auto;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;font-size:12.5px;line-height:1.85;unicode-bidi:plaintext;
+  scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.txt::-webkit-scrollbar,.log::-webkit-scrollbar{width:6px}
+.txt::-webkit-scrollbar-track,.log::-webkit-scrollbar-track{background:transparent}
+.txt::-webkit-scrollbar-thumb,.log::-webkit-scrollbar-thumb{background:var(--line);border-radius:9px}
 .txt.empty{color:var(--muted);display:grid;place-items:center;text-align:center}
 .spin{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px}
 .spin i{width:15px;height:15px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:sp .7s linear infinite;flex:none}
@@ -195,8 +239,10 @@
 .note.ok{background:rgba(5,150,105,.1);border-color:rgba(5,150,105,.3);color:var(--ok)}
 .note.bad{background:rgba(220,38,38,.08);border-color:rgba(220,38,38,.3);color:var(--bad)}
 .note svg{width:15px;height:15px;flex:none;margin-top:2px}
-.sum{font-size:12px;color:var(--muted);background:var(--bg2);border:1px dashed var(--line);border-radius:11px;padding:9px 11px;margin-top:12px}
+.sum{font-size:12px;line-height:2;color:var(--muted);background:var(--bg2);border:1px dashed var(--line);border-radius:11px;padding:9px 11px;margin-top:12px}
+.sum:empty{display:none}
 .sum b{color:var(--fg)}
+#acx-err:empty{display:none}
 .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}
 .stat{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:9px 11px}
 .stat small{display:block;font-size:11px;color:var(--muted)}
@@ -205,9 +251,10 @@
 .big small{font-size:11.5px;color:var(--muted)}
 .big b{display:block;font-size:27px;font-weight:700;letter-spacing:-1px;line-height:1.3}
 .log{margin-top:10px;background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:8px 10px;
-  max-height:104px;overflow:auto;font-size:11.5px}
+  max-height:104px;overflow:auto;font-size:11.5px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 .log div{display:flex;gap:7px;padding:2px 0;color:var(--muted)}
 .log div b{color:var(--fg);font-weight:700;flex:none}
+.log div span{min-width:0;overflow-wrap:anywhere}
 .log div.err{color:var(--bad)}
 .log div.ok{color:var(--ok)}
 .log div.warn{color:var(--warn)}
@@ -242,9 +289,9 @@
 :host{font-synthesis:none}
 .acx{font-family:'ACX Vazirmatn',Tahoma,'Segoe UI',sans-serif;line-height:1.75;max-height:calc(100vh - 24px);display:flex;flex-direction:column}
 .acx button,.acx input,.acx select,.acx textarea{font-family:inherit}
-.hdr{padding:12px 14px;gap:10px;background:linear-gradient(135deg,#10213b,#193756)}
-.logo{width:38px;height:38px;overflow:hidden;border:1px solid #355477}
-.logo canvas,.logo svg{width:100%;height:100%;display:block}
+.hdr{padding:12px 14px;gap:10px;background:linear-gradient(135deg,#122b52,#16344f 55%,#1a3a56)}
+.logo{width:38px;height:38px;overflow:hidden;border:1px solid #2f4a74}
+.logo canvas,.logo svg{width:100%;height:100%;display:block;position:relative;z-index:1}
 .logo svg{padding:7px;color:var(--accent)}
 .logo canvas[hidden],.logo svg[hidden]{display:none}
 .ttl h1{font-size:15px;line-height:1.6;letter-spacing:normal}
@@ -325,6 +372,7 @@
   function buildPanel() {
     if (panelBuilt) return;
     panelBuilt = true;
+    if (state.job && state.job.state === 'active') state.step = 4;
 
     host = document.createElement('div');
     host.setAttribute('data-acx-ignore', '1');
@@ -338,7 +386,10 @@
     (document.documentElement || document.body).appendChild(host);
 
     placePanel();
-    window.addEventListener('resize', placePanel);
+    if (!window.__ACX_RESIZE_BOUND__) {
+      window.__ACX_RESIZE_BOUND__ = true;
+      window.addEventListener('resize', placePanel);
+    }
     render();
     bindPanelEvents();
     loadUIAssets();
@@ -346,12 +397,12 @@
 
   function placePanel() {
     if (!host) return;
+    const w = host.offsetWidth || Math.min(376, window.innerWidth - 24);
     if (state.pos) {
-      host.style.left = clamp(state.pos.x, 6, window.innerWidth - 200) + 'px';
-      host.style.top = clamp(state.pos.y, 6, window.innerHeight - 60) + 'px';
+      host.style.left = clamp(state.pos.x, 6, Math.max(6, window.innerWidth - w - 6)) + 'px';
+      host.style.top = clamp(state.pos.y, 6, Math.max(6, window.innerHeight - 60)) + 'px';
       return;
     }
-    const w = Math.min(376, window.innerWidth - 24);
     host.style.left = Math.max(6, window.innerWidth - w - 14) + 'px';
     host.style.top = '18px';
   }
@@ -363,11 +414,14 @@
   function render() {
     if (!panelBuilt) return;
     const root = shadow.querySelector('.acx');
-    const running = state.job && state.job.state === 'active';
+    const running = !!(state.job && state.job.state === 'active');
+    const minimized = !!(state.minimized && running);
+    const prevBody = root.querySelector('.body');
+    const scrollTop = prevBody ? prevBody.scrollTop : 0;
 
-    root.className = 'acx' + (state.minimized ? ' mini' : '');
+    root.className = 'acx' + (minimized ? ' mini' : '');
 
-    if (state.minimized && running) {
+    if (minimized) {
       const j = state.job;
       root.innerHTML = `
         <div class="hdr" data-act="drag">
@@ -397,14 +451,20 @@
       <div class="hdr" data-act="drag">
         <div class="logo">${ICON.logo}</div>
         <div class="ttl"><h1>اتوکلیکر هوشمند</h1><p>انتخاب ناحیه • زمان‌بندی • اجرا</p></div>
-        <button class="ib" data-act="min" title="کوچک‌کردن">—</button>
+        ${running ? `<button class="ib" data-act="min" title="کوچک‌کردن">—</button>` : ''}
         <button class="ib" data-act="close" title="بستن">×</button>
       </div>
       <div class="steps">${stepper}</div>
       <div class="bar"></div>
       <div class="body">${body}</div>
-      <div class="foot"><span>نسخه ۱.۰</span><span>${running ? 'عملیات در حال اجرا' : 'آماده'}</span></div>`;
+      <div class="foot"><span>نسخه ۱.۱</span><span>${running ? 'عملیات در حال اجرا' : 'آماده'}</span></div>`;
     paintLogos();
+    if (state.step === 3) {
+      updateSummary();
+      refreshTickLive();
+    }
+    const nextBody = root.querySelector('.body');
+    if (nextBody && scrollTop) nextBody.scrollTop = scrollTop;
   }
 
   /* ---------------------------------------------------------- گام ۱ */
@@ -474,64 +534,103 @@
   function step3() {
     const c = state.config;
     const r = state.rect;
+    const tickOn = !!c.tickMode;
+    const dis = (flag) => flag ? 'disabled' : '';
+
+    const tickCard = `
+      <div class="card tick">
+        <div class="tick-head">
+          <div>
+            <div class="tick-badge"><i></i>سرخط بورس</div>
+            <div style="font-weight:700">کلیک در لحظهٔ دقیق</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:1px">در همان ثانیهٔ انتخاب‌شده ضربه می‌زند؛ مناسب سرخط‌زنی و بازگشایی بازار.</div>
+          </div>
+          <label class="chk tick-toggle"><input type="checkbox" data-f="tickMode" ${tickOn ? 'checked' : ''}><span>فعال</span></label>
+        </div>
+        ${tickOn ? `
+        <div class="lbl"><span>ساعت سرخط</span><small>ساعت : دقیقه : ثانیه</small></div>
+        <input class="inp" type="time" step="1" data-f="tickTime" value="${escapeHtml(c.tickTime || '')}">
+        <div class="chips">
+          <button class="chip" data-act="tick-in-30s">+۳۰ ثانیه</button>
+          <button class="chip" data-act="tick-in-1m">+۱ دقیقه</button>
+          <button class="chip" data-ticktime="09:00:00">۰۹:۰۰:۰۰</button>
+          <button class="chip" data-ticktime="12:30:00">۱۲:۳۰:۰۰</button>
+        </div>
+        <div class="tick-live" id="acx-tick-live"></div>
+        <div class="lbl"><span>تعداد ضربه در همان لحظه</span><small>حداقل ۱</small></div>
+        <input class="inp" type="number" min="1" max="50" step="1" data-f="tickCount" value="${escapeHtml(c.tickCount)}">
+        <label class="chk tick-repeat">
+          <input type="checkbox" data-f="repeatDaily" ${c.repeatDaily ? 'checked' : ''}>
+          <span>تکرار روزانه — هر روز در همین ساعت (مثلاً بازگشایی بورس ساعت ۰۹:۰۰:۰۰)</span>
+        </label>
+        <div class="note"><span>${ICON.warn}</span><span>نقطهٔ کلیک چند ثانیه قبل آماده می‌شود و در لحظهٔ سرخط شلیک می‌شود. برای بهترین دقت، حالت «واقعی مرورگر» را انتخاب کنید و تب را باز نگه دارید.</span></div>
+        ` : ''}
+      </div>`;
+
     return `
       <div class="card">
         <div style="font-size:12px;color:var(--muted)">ناحیه تأییدشده</div>
         <div style="font-weight:700;margin-top:2px">${fa(r.w)} × ${fa(r.h)} پیکسل — موقعیت (${fa(r.x)} , ${fa(r.y)})</div>
       </div>
 
-      <div class="lbl"><span>زمان شروع</span>
-        <label class="chk"><input type="checkbox" data-f="startNow" ${c.startNow ? 'checked' : ''}><span>همین الان</span></label>
-      </div>
-      <input class="inp" type="time" step="1" data-f="startTime" value="${c.startTime}" ${c.startNow ? 'disabled style="opacity:.45"' : ''}>
+      ${tickCard}
 
-      <div class="lbl"><span>زمان پایان</span>
-        <label class="chk"><input type="checkbox" data-f="noEnd" ${c.noEnd ? 'checked' : ''}><span>بدون محدودیت زمانی</span></label>
-      </div>
-      <input class="inp" type="time" step="1" data-f="endTime" value="${c.endTime}" ${c.noEnd ? 'disabled style="opacity:.45"' : ''}>
+      <div class="form-sect" ${tickOn ? 'hidden' : ''}>
+        <div class="lbl"><span>زمان شروع</span>
+          <label class="chk"><input type="checkbox" data-f="startNow" ${c.startNow ? 'checked' : ''}><span>همین الان</span></label>
+        </div>
+        <input class="inp" type="time" step="1" data-f="startTime" value="${escapeHtml(c.startTime)}" ${dis(c.startNow)}>
 
-      <div class="lbl"><span>تعداد کلیک</span>
-        <label class="chk"><input type="checkbox" data-f="noCount" ${c.noCount ? 'checked' : ''}><span>بدون محدودیت تعداد</span></label>
-      </div>
-      <input class="inp" type="number" min="1" step="1" data-f="count" value="${c.count}" ${c.noCount ? 'disabled style="opacity:.45"' : ''}>
+        <div class="lbl"><span>زمان پایان</span>
+          <label class="chk"><input type="checkbox" data-f="noEnd" ${c.noEnd ? 'checked' : ''}><span>بدون محدودیت زمانی</span></label>
+        </div>
+        <input class="inp" type="time" step="1" data-f="endTime" value="${escapeHtml(c.endTime)}" ${dis(c.noEnd)}>
 
-      <div class="lbl"><span>فاصله بین ضربه‌ها</span><small>میلی‌ثانیه • تصادفی</small></div>
-      <div class="two">
-        <input class="inp" type="number" min="10" step="10" data-f="minMs" value="${c.minMs}">
-        <span>تا</span>
-        <input class="inp" type="number" min="10" step="10" data-f="maxMs" value="${c.maxMs}">
-      </div>
-      <div class="chips">
-        <button class="chip" data-preset="60,180">سریع</button>
-        <button class="chip" data-preset="200,600">معمولی</button>
-        <button class="chip" data-preset="800,2400">آهسته</button>
-        <button class="chip auto" data-act="auto">تنظیم خودکار بر اساس زمان و تعداد</button>
-      </div>
+        <div class="lbl"><span>تعداد کلیک</span>
+          <label class="chk"><input type="checkbox" data-f="noCount" ${c.noCount ? 'checked' : ''}><span>بدون محدودیت تعداد</span></label>
+        </div>
+        <input class="inp" type="number" min="1" step="1" data-f="count" value="${escapeHtml(c.count)}" ${dis(c.noCount)}>
 
-      <div class="lbl"><span>نوع کلیک</span></div>
-      <div class="seg" data-seg="clickType">
-        <button data-v="left" class="${c.clickType === 'left' ? 'on' : ''}">چپ</button>
-        <button data-v="double" class="${c.clickType === 'double' ? 'on' : ''}">دبل</button>
-        <button data-v="right" class="${c.clickType === 'right' ? 'on' : ''}">راست</button>
+        <div class="lbl"><span>فاصله بین ضربه‌ها</span><small>میلی‌ثانیه • تصادفی</small></div>
+        <div class="two">
+          <input class="inp" type="number" min="10" step="10" data-f="minMs" value="${escapeHtml(c.minMs)}">
+          <span>تا</span>
+          <input class="inp" type="number" min="10" step="10" data-f="maxMs" value="${escapeHtml(c.maxMs)}">
+        </div>
+        <div class="chips">
+          <button class="chip" data-preset="60,180">سریع</button>
+          <button class="chip" data-preset="200,600">معمولی</button>
+          <button class="chip" data-preset="800,2400">آهسته</button>
+          <button class="chip auto" data-act="auto">تنظیم خودکار بر اساس زمان و تعداد</button>
+        </div>
       </div>
 
-      <div class="lbl"><span>محل کلیک در ناحیه</span></div>
-      <div class="seg" data-seg="target">
-        <button data-v="random" class="${c.target === 'random' ? 'on' : ''}">تصادفی</button>
-        <button data-v="center" class="${c.target === 'center' ? 'on' : ''}">مرکز</button>
-      </div>
+      <div class="card mt">
+        <div class="lbl" style="margin-top:0"><span>نوع کلیک</span></div>
+        <div class="seg" data-seg="clickType">
+          <button data-v="left" class="${c.clickType === 'left' ? 'on' : ''}">چپ</button>
+          <button data-v="double" class="${c.clickType === 'double' ? 'on' : ''}">دبل</button>
+          <button data-v="right" class="${c.clickType === 'right' ? 'on' : ''}">راست</button>
+        </div>
 
-      <div class="lbl"><span>روش اجرای کلیک</span></div>
-      <div class="seg" data-seg="clickMode">
-        <button data-v="cdp" class="${c.clickMode === 'cdp' ? 'on' : ''}">واقعی مرورگر</button>
-        <button data-v="sim" class="${c.clickMode === 'sim' ? 'on' : ''}">شبیه‌سازی</button>
+        <div class="lbl"><span>محل کلیک در ناحیه</span></div>
+        <div class="seg" data-seg="target">
+          <button data-v="random" class="${c.target === 'random' ? 'on' : ''}">تصادفی</button>
+          <button data-v="center" class="${c.target === 'center' ? 'on' : ''}">مرکز</button>
+        </div>
+
+        <div class="lbl"><span>روش اجرای کلیک</span></div>
+        <div class="seg" data-seg="clickMode">
+          <button data-v="cdp" class="${c.clickMode === 'cdp' ? 'on' : ''}">واقعی مرورگر</button>
+          <button data-v="sim" class="${c.clickMode === 'sim' ? 'on' : ''}">شبیه‌سازی</button>
+        </div>
+        <div class="note"><span>${ICON.warn}</span><span>حالت «واقعی مرورگر» کلیک‌های واقعی سیستمی می‌فرستد (نوار زرد دیباگر بالای صفحه ظاهر می‌شود). اگر سایتی به کلیک شبیه‌سازی‌شده واکنش نداد، حالت واقعی را انتخاب کنید.</span></div>
       </div>
-      <div class="note"><span>${ICON.warn}</span><span>حالت «واقعی مرورگر» کلیک‌های واقعی سیستمی می‌فرستد (نوار زرد دیباگر بالای صفحه ظاهر می‌شود). اگر سایتی به کلیک شبیه‌سازی‌شده واکنش نداد، حالت واقعی را انتخاب کنید.</span></div>
 
       <div id="acx-summary" class="sum"></div>
       <div id="acx-err"></div>
 
-      <button class="btn pri" data-act="start">${ICON.play}<span>شروع عملیات</span></button>
+      <button class="btn pri" data-act="start">${ICON.play}<span>${tickOn ? 'ثبت سرخط' : 'شروع عملیات'}</span></button>
       <button class="btn ghost" data-act="back2">بازگشت به تأیید ناحیه</button>`;
   }
 
@@ -551,8 +650,8 @@
 
     let head;
     if (active && j.phase === 'waiting') {
-      head = `<div class="big"><small>شروع تا</small><b>${durStr(j.startTs - t)}</b>
-        <small>ساعت ${timeStr(j.startTs)}</small></div>`;
+      head = `<div class="big"><small>${j.tickMode ? 'سرخط بعدی تا' : 'شروع تا'}</small><b>${durStr(j.startTs - t)}</b>
+        <small>${j.tickMode ? 'ساعت سرخط' : 'ساعت شروع'} ${timeStr(j.startTs)}${j.repeatDaily ? ' • تکرار روزانه' : ''}</small></div>`;
     } else if (active) {
       head = `<div class="big"><small>ضربه بعدی تا</small><b>${durStr(s.nextClickAt - t)}</b>
         <small>${j.count ? `${fa(s.clicks)} از ${fa(j.count)} کلیک` : 'بدون محدودیت تعداد'}</small></div>`;
@@ -562,11 +661,12 @@
     }
 
     let pct = 0;
-    if (j.count > 0) pct = Math.min(100, (s.clicks / j.count) * 100);
-    else if (j.endTs) pct = Math.min(100, ((t - j.startTs) / (j.endTs - j.startTs)) * 100);
+    if (j.count > 0) pct = (s.clicks / j.count) * 100;
+    else if (j.endTs) pct = ((t - j.startTs) / (j.endTs - j.startTs)) * 100;
+    pct = Math.max(0, Math.min(100, pct));
 
     const elapsed = s.startedAt ? ((active ? t : (j.finishedAt || t)) - s.startedAt) : 0;
-    const remaining = j.endTs ? durStr(j.endTs - t) : '—';
+    const remaining = j.repeatDaily ? 'روزانه' : (j.endTs ? durStr(j.endTs - t) : '—');
 
     const logs = (j.logs || []).slice(0, 25).map((l) =>
       `<div class="${l.kind}"><b>${timeStr(l.t)}</b><span>${escapeHtml(l.msg)}</span></div>`).join('');
@@ -577,7 +677,7 @@
       <div class="stats">
         <div class="stat"><small>کلیک انجام‌شده</small><b>${fa(s.clicks)}</b></div>
         <div class="stat"><small>زمان سپری‌شده</small><b>${durStr(elapsed)}</b></div>
-        <div class="stat"><small>مانده تا پایان</small><b>${j.endTs ? remaining : '—'}</b></div>
+        <div class="stat"><small>${j.repeatDaily ? 'تکرار' : 'مانده تا پایان'}</small><b>${j.repeatDaily ? 'روزانه' : (j.endTs ? remaining : '—')}</b></div>
         <div class="stat"><small>خطاها</small><b>${fa(s.errors)}</b></div>
       </div>
       ${logs ? `<div class="log">${logs}</div>` : ''}
@@ -609,14 +709,22 @@
         return;
       }
 
+      const tickTime = e.target.closest('[data-ticktime]');
+      if (tickTime) {
+        state.config.tickTime = tickTime.dataset.ticktime;
+        saveConfig();
+        render();
+        return;
+      }
+
       const act = e.target.closest('[data-act]');
       if (!act) return;
       const a = act.dataset.act;
       if (a === 'select') startSelection();
-      else if (a === 'confirm') { state.step = 3; render(); updateSummary(); }
+      else if (a === 'confirm') { state.step = 3; render(); }
       else if (a === 'cancel') { clearRegion(); state.step = 1; render(); }
       else if (a === 'back2') { state.step = 2; render(); }
-      else if (a === 'back3') { state.step = 3; render(); updateSummary(); }
+      else if (a === 'back3') { state.step = 3; render(); }
       else if (a === 'tab') { state.tab = act.dataset.tab; render(); }
       else if (a === 'copy') copyText();
       else if (a === 'auto') autoInterval();
@@ -624,10 +732,16 @@
       else if (a === 'stop') stopJob();
       else if (a === 'min') { state.minimized = !state.minimized; render(); }
       else if (a === 'close') destroyPanel();
+      else if (a === 'tick-in-30s' || a === 'tick-in-1m') {
+        state.config.tickMode = true;
+        state.config.tickTime = nowTimeStr(a === 'tick-in-30s' ? 30 : 60);
+        saveConfig();
+        render();
+      }
     });
 
-    shadow.addEventListener('input', onFieldChange);
-    shadow.addEventListener('change', onFieldChange);
+    shadow.addEventListener('input', (e) => onFieldChange(e, false));
+    shadow.addEventListener('change', (e) => onFieldChange(e, true));
 
     // جابه‌جایی پنل
     let drag = null;
@@ -646,26 +760,36 @@
     shadow.addEventListener('pointerup', () => { drag = null; });
   }
 
-  function onFieldChange(e) {
-    const f = e.target.dataset && e.target.dataset.f;
+  const TIME_FIELDS = new Set(['startTime', 'endTime', 'tickTime']);
+
+  function onFieldChange(e, isChange) {
+    const el = e.target;
+    const f = el.dataset && el.dataset.f;
     if (!f) return;
     const c = state.config;
 
-    if (e.target.type === 'checkbox') {
-      c[f] = e.target.checked;
+    if (el.type === 'checkbox') {
+      // رویداد input و change هر دو برای چک‌باکس می‌آیند؛ فقط یک‌بار پردازش شود
+      if (!isChange) return;
+      c[f] = el.checked;
       if (f === 'startNow' && !c.startNow && !c.startTime) c.startTime = nowTimeStr();
       if (f === 'noEnd' && !c.noEnd && !c.endTime) c.endTime = nowTimeStr(120);
+      if (f === 'tickMode' && c.tickMode && !c.tickTime) c.tickTime = nowTimeStr(60);
       saveConfig();
       render();
-      updateSummary();
       return;
     }
 
-    if (f === 'startTime' || f === 'endTime') {
-      c[f] = e.target.value;
+    if (TIME_FIELDS.has(f)) {
+      c[f] = el.value;
     } else {
-      const v = num(e.target.value);
+      // فیلدهای عددی فقط با input پردازش می‌شوند تا مقدار نهایی از دست نرود
+      if (isChange) return;
+      const raw = String(el.value || '').trim();
+      if (!raw) return;
+      const v = num(raw);
       if (Number.isFinite(v)) c[f] = v;
+      else return;
     }
     saveConfig();
     updateSummary();
@@ -704,6 +828,37 @@
     const c = state.config;
     const nowTs = Date.now();
     const notes = [];
+
+    // حالت سرخط بورس: کلیک در یک ثانیهٔ دقیق (با امکان تکرار روزانه)
+    if (c.tickMode) {
+      const tickTs = parseTimeToday(c.tickTime, nowTs);
+      if (tickTs == null) return { error: 'ساعت سرخط را انتخاب کنید (ساعت:دقیقه:ثانیه).' };
+      let startTs = tickTs;
+      if (startTs <= nowTs) {
+        const d = new Date(tickTs);
+        d.setDate(d.getDate() + 1);
+        startTs = d.getTime();
+        notes.push('ساعت انتخابی امروز گذشته است؛ سرخط برای فردا زمان‌بندی می‌شود.');
+      }
+
+      const tickCount = Math.round(num(c.tickCount));
+      if (!Number.isFinite(tickCount) || tickCount < 1) {
+        return { error: 'تعداد ضربه سرخط باید حداقل ۱ باشد.' };
+      }
+      if (tickCount > 50) return { error: 'حداکثر ۵۰ ضربه در یک لحظه مجاز است.' };
+      if (c.repeatDaily) notes.push('تکرار روزانه فعال است؛ پس از هر اجرا، خودکار برای روز بعد آماده می‌شود.');
+
+      return {
+        mode: 'tick',
+        startTs,
+        endTs: startTs + (tickCount * 150 + 2000), // پنجره کوتاه برای چند ضربهٔ پشت‌سرهم
+        count: tickCount,
+        minMs: 45,
+        maxMs: 120,
+        repeatDaily: !!c.repeatDaily,
+        notes,
+      };
+    }
 
     let startTs;
     if (c.startNow) {
@@ -752,6 +907,18 @@
       return;
     }
 
+    if (s.mode === 'tick') {
+      const parts = [];
+      parts.push(`سرخط: <b>${timeStr(s.startTs)}</b>`);
+      parts.push(`ضربه: <b>${fa(s.count)}</b> کلیک هم‌زمان`);
+      parts.push(`تکرار: <b>${s.repeatDaily ? 'روزانه' : 'یک‌بار'}</b>`);
+      parts.push(`روش: <b>${state.config.clickMode === 'cdp' ? 'واقعی مرورگر' : 'شبیه‌سازی'}</b>`);
+      errBox.innerHTML = s.notes.length
+        ? `<div class="note ok"><span>${ICON.check}</span><span>${escapeHtml(s.notes.join(' '))}</span></div>` : '';
+      el.innerHTML = parts.join(' • ');
+      return;
+    }
+
     const avg = (s.minMs + s.maxMs) / 2;
     const parts = [];
     parts.push(`شروع: <b>${s.startTs <= Date.now() ? 'همین الان' : timeStr(s.startTs)}</b>`);
@@ -768,6 +935,22 @@
     errBox.innerHTML = s.notes.length
       ? `<div class="note"><span>${ICON.warn}</span><span>${escapeHtml(s.notes.join(' '))}</span></div>` : '';
     el.innerHTML = parts.join(' • ');
+  }
+
+  /* شمارش معکوس زندهٔ سرخط در گام زمان‌بندی */
+  function refreshTickLive() {
+    if (!shadow || state.step !== 3 || !state.config.tickMode) return;
+    const el = shadow.querySelector('#acx-tick-live');
+    if (!el) return;
+    const s = computeSchedule();
+    if (s.error || s.mode !== 'tick') {
+      el.innerHTML = '';
+      return;
+    }
+    const left = s.startTs - Date.now();
+    const isToday = new Date(s.startTs).toDateString() === new Date().toDateString();
+    const when = left <= 0 ? 'در حال اجرا' : `مانده: <b>${durStr(left)}</b>`;
+    el.innerHTML = `<span class="live-dot"></span><span>${isToday ? 'امروز' : 'فردا'} ساعت <b>${timeStr(s.startTs)}</b> — ${when}${s.repeatDaily ? ' • هر روز' : ''}</span>`;
   }
 
   function autoInterval() {
@@ -1118,6 +1301,8 @@
         count: s.count,
         minMs: s.minMs,
         maxMs: s.maxMs,
+        repeatDaily: s.repeatDaily || false,
+        tickMode: s.mode === 'tick',
         clickType: state.config.clickType,
         target: state.config.target,
         clickMode: state.config.clickMode,
@@ -1171,13 +1356,20 @@
     const pad = Math.min(4, rect.w / 4, rect.h / 4);
     const vw = window.innerWidth;
     const vh = window.innerHeight;
+    const cx0 = rect.x + rect.w / 2;
+    const cy0 = rect.y + rect.h / 2;
 
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 16; i++) {
       let px;
       let py;
-      if (mode === 'center') {
-        px = rect.x + rect.w / 2;
-        py = rect.y + rect.h / 2;
+      if (mode === 'center' && i === 0) {
+        px = cx0;
+        py = cy0;
+      } else if (mode === 'center') {
+        // مرکز زیر پنل است؛ نزدیک‌ترین نقطهٔ داخل ناحیه و بیرون پنل را پیدا کن
+        const step = Math.max(6, Math.min(rect.w, rect.h) * 0.12 * i);
+        px = clamp(cx0 + (i % 2 ? step : -step), rect.x + 1, rect.x + rect.w - 1);
+        py = clamp(cy0 + (i % 4 < 2 ? 0 : (i % 2 ? -step : step)), rect.y + 1, rect.y + rect.h - 1);
       } else {
         px = rect.x + pad + Math.random() * Math.max(1, rect.w - pad * 2);
         py = rect.y + pad + Math.random() * Math.max(1, rect.h - pad * 2);
@@ -1199,11 +1391,10 @@
       cx = clamp(cx, 1, vw - 2);
       cy = clamp(cy, 1, vh - 2);
 
-      if (mode === 'center' || !pointUnderPanel(cx, cy)) return { x: Math.round(cx), y: Math.round(cy) };
+      if (!pointUnderPanel(cx, cy)) return { x: Math.round(cx), y: Math.round(cy) };
     }
 
-    if (pointUnderPanel(vw / 2, vh / 2)) throw new Error('پنل روی ناحیه کلیک قرار دارد؛ آن را جابه‌جا کنید.');
-    return { x: Math.round(vw / 2), y: Math.round(vh / 2) };
+    throw new Error('پنل روی ناحیه کلیک قرار دارد؛ آن را جابه‌جا کنید.');
   }
 
   function simClick(point, clickType) {
@@ -1296,13 +1487,22 @@
         sendResponse(simClick(msg.point, msg.clickType));
         return false;
 
-      case 'ACX_JOB_UPDATE':
+      case 'ACX_JOB_UPDATE': {
+        const prev = state.job;
+        const wasActive = !!(prev && prev.state === 'active');
         state.job = msg.job;
-        if (panelBuilt && (state.step === 4 || (state.job && state.job.state === 'active'))) {
-          if (state.step !== 4 && state.job && state.job.state === 'active') state.step = 4;
-          render();
+        const isActive = !!(msg.job && msg.job.state === 'active');
+        if (panelBuilt) {
+          // فقط در شروع یک عملیات جدید به داشبورد برو؛ اگر کاربر در حال ویرایش است مزاحم نشو
+          if (isActive && !wasActive && state.step !== 4) {
+            state.step = 4;
+            render();
+          } else if (state.step === 4) {
+            render();
+          }
         }
         return false;
+      }
 
       case 'ACX_CAPTURE_RESULT':
         if (msg.requestId === state.requestId) {
@@ -1347,6 +1547,7 @@
 
   setInterval(() => {
     if (!panelBuilt) return;
+    if (state.step === 3) refreshTickLive();
     if (state.job && state.job.state === 'active') {
       if (state.minimized) {
         const p = shadow.querySelector('.ttl p');

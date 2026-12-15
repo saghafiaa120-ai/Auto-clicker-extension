@@ -10,6 +10,9 @@ let loopTimer = null;    // تایمر حلقه کلیک
 let keepAliveTimer = null;
 let attachedTabs = new Set();
 let restoring = false;
+let ready = null;        // وعده آماده‌شدن وضعیت پس از راه‌اندازی مجدد
+let preparingFor = null;     // startTs در حال آماده‌سازی نقطه
+let prepareFailedFor = null; // startTs که آماده‌سازی آن ناموفق بود
 
 /* ---------------------------------------------------------------- ابزارها */
 
@@ -186,14 +189,14 @@ chrome.debugger.onDetach.addListener((src) => {
 
 /* --------------------------------------------------------------- اجرای کلیک */
 
-async function cdpClick(tabId, x, y, clickType) {
+async function cdpClick(tabId, x, y, clickType, pointerReady) {
   await attachDebugger(tabId);
   const send = (params) => chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', params);
 
   const button = clickType === 'right' ? 'right' : 'left';
   const buttons = button === 'right' ? 2 : 1;
 
-  await send({ type: 'mouseMoved', x, y, button: 'none', buttons: 0 });
+  if (!pointerReady) await send({ type: 'mouseMoved', x, y, button: 'none', buttons: 0 });
 
   if (clickType === 'double') {
     for (const clickCount of [1, 2]) {
@@ -218,11 +221,13 @@ async function resolvePoint() {
 
 async function doClick() {
   const current = job;
-  const point = await resolvePoint();
+  // در حالت سرخط، نقطه از قبل آماده شده تا در لحظه شلیک تأخیری ایجاد نشود
+  const prepared = job.prepared && now() - job.prepared.at < 30000 ? job.prepared.point : null;
+  const point = prepared || await resolvePoint();
   if (job !== current || current.state !== 'active') return;
 
   if (job.clickMode === 'cdp') {
-    await cdpClick(job.tabId, point.x, point.y, job.clickType);
+    await cdpClick(job.tabId, point.x, point.y, job.clickType, !!prepared);
   } else {
     const res = await chrome.tabs.sendMessage(job.tabId, {
       type: 'ACX_SIM_CLICK',
@@ -245,22 +250,117 @@ function schedule(ms) {
   loopTimer = setTimeout(tick, Math.max(0, ms));
 }
 
+/* آماده‌سازی برای سرخط بعدی (تکرار روزانه) */
+function nextDailyTs(ts) {
+  // همان ساعتِ دیواری در روز بعد؛ روزهایی که مرورگر خاموش بوده هم رد می‌شوند
+  const d = new Date(ts);
+  do {
+    d.setDate(d.getDate() + 1);
+  } while (d.getTime() <= now());
+  return d.getTime();
+}
+
+function rearmDaily() {
+  const span = job.endTs ? job.endTs - job.startTs : 0;
+  job.startTs = nextDailyTs(job.startTs);
+  job.endTs = span > 0 ? job.startTs + span : null;
+  job.stats.clicks = 0;
+  job.stats.errors = 0;
+  job.stats.startedAt = null;
+  job.stats.lastClickAt = null;
+  job.stats.lastPoint = null;
+  job.stats.nextClickAt = job.startTs;
+  job.prepared = null;
+  job.phase = 'waiting';
+  prepareFailedFor = null;
+  const d = new Date(job.startTs);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  log(`سری امروز کامل شد؛ منتظر نوبت بعدی (${hh}:${mm}:${ss}) هستم.`, 'ok');
+}
+
+/* برنامه‌ریزی بیدارباش: دورتر با گام ۵۰۰ms، نزدیک هدف دقیقاً روی لحظه کلیک */
+function scheduleUntil(targetTs) {
+  const left = targetTs - now();
+  if (left <= 0) return schedule(0);
+  if (left > 1500) return schedule(500);
+  return schedule(left + 1);
+}
+
+/* در حالت سرخط، نقطه کلیک و اتصال دیباگر را چند ثانیه قبل آماده می‌کنیم */
+async function prepareTick() {
+  if (!job || job.state !== 'active' || job.prepared) return;
+  const target = job.startTs;
+  const tabId = job.tabId;
+
+  // ابتدا دیباگر وصل می‌شود (نوار دیباگر ممکن است ارتفاع دید را تغییر دهد) و سپس نقطه حساب می‌شود
+  if (job.clickMode === 'cdp' && !attachedTabs.has(tabId)) {
+    try { await attachDebugger(tabId); } catch (e) { /* در لحظه کلیک دوباره تلاش می‌شود */ }
+    await sleep(180);
+  }
+
+  const point = await resolvePoint();
+  if (!job || job.state !== 'active' || job.startTs !== target) return;
+  job.prepared = { point, at: now() };
+
+  if (job.clickMode === 'cdp') {
+    // جابه‌جایی نشانگر از قبل انجام می‌شود تا در لحظه شلیک فقط فشردن و رهاکردن ارسال شود
+    try {
+      await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', {
+        type: 'mouseMoved', x: point.x, y: point.y, button: 'none', buttons: 0,
+      });
+    } catch (e) { /* نادیده */ }
+  }
+}
+
 async function tick() {
   if (!job || job.state !== 'active') return;
   const t = now();
 
-  if (t < job.startTs) {
-    job.phase = 'waiting';
-    job.stats.nextClickAt = job.startTs;
+  // تکرار روزانه: اگر نوبت امروز گذشته، برای فردا آماده شو
+  if (job.repeatDaily && job.endTs && t >= job.endTs) {
+    rearmDaily();
     await report();
-    schedule(Math.min(job.startTs - t, 500));
+    schedule(0);
+    return;
+  }
+
+  if (t < job.startTs) {
+    if (job.phase !== 'waiting') {
+      job.phase = 'waiting';
+      job.stats.nextClickAt = job.startTs;
+      await report();
+    } else if (job.stats.nextClickAt !== job.startTs) {
+      job.stats.nextClickAt = job.startTs;
+      await report();
+    }
+
+    // آماده‌سازی زودهنگام سرخط
+    const left = job.startTs - t;
+    if (job.tickMode && left <= 4000 && !job.prepared
+      && preparingFor !== job.startTs && prepareFailedFor !== job.startTs) {
+      preparingFor = job.startTs;
+      prepareTick().then(
+        () => { preparingFor = null; },
+        (e) => {
+          preparingFor = null;
+          prepareFailedFor = job ? job.startTs : null;
+          log('آماده‌سازی سرخط ناموفق بود؛ در لحظه کلیک دوباره تلاش می‌شود: ' + String(e && e.message ? e.message : e), 'warn');
+        },
+      );
+    }
+
+    scheduleUntil(job.startTs);
     return;
   }
 
   if (job.endTs && t >= job.endTs) {
+    if (job.repeatDaily) { rearmDaily(); await report(); schedule(0); return; }
     return finish('done', 'زمان پایان فرا رسید.');
   }
   if (job.count > 0 && job.stats.clicks >= job.count) {
+    if (job.repeatDaily) { rearmDaily(); await report(); schedule(0); return; }
     return finish('done', 'تعداد کلیک‌های تعیین‌شده کامل شد.');
   }
 
@@ -282,6 +382,7 @@ async function tick() {
 
   if (!job || job.state !== 'active') return;
   if (job.count > 0 && job.stats.clicks >= job.count) {
+    if (job.repeatDaily) { rearmDaily(); await report(); schedule(0); return; }
     return finish('done', 'تعداد کلیک‌های تعیین‌شده کامل شد.');
   }
   const delay = rand(job.minMs, job.maxMs);
@@ -316,12 +417,17 @@ async function startJob(cfg, tabId) {
     startTs: cfg.startTs,
     endTs: cfg.endTs || null,
     count: cfg.count || 0,
+    repeatDaily: !!cfg.repeatDaily,
+    tickMode: !!cfg.tickMode,
     minMs: cfg.minMs,
     maxMs: cfg.maxMs,
     createdAt: now(),
+    prepared: null,
     stats: { clicks: 0, errors: 0, startedAt: null, lastClickAt: null, nextClickAt: null, lastPoint: null },
     logs: [],
   };
+  preparingFor = null;
+  prepareFailedFor = null;
 
   if (job.clickMode === 'cdp') {
     try {
@@ -346,6 +452,7 @@ async function finish(state, reason) {
   job.state = state;
   job.finishedAt = now();
   job.finishReason = reason || '';
+  job.prepared = null;
   log(reason || 'پایان', state === 'error' ? 'err' : 'ok');
   stopKeepAlive();
   await detachDebugger(job.tabId);
@@ -406,7 +513,10 @@ async function restore() {
   try {
     const data = await chrome.storage.local.get(JOB_KEY);
     job = data[JOB_KEY] || null;
+    preparingFor = null;
+    prepareFailedFor = null;
     if (job && job.state === 'active') {
+      job.prepared = null; // نقطه ذخیره‌شده پس از راه‌اندازی مجدد معتبر نیست
       const tab = await chrome.tabs.get(job.tabId).catch(() => null);
       if (!tab) {
         job.state = 'error';
@@ -423,8 +533,8 @@ async function restore() {
   }
 }
 
-chrome.runtime.onStartup.addListener(restore);
-chrome.runtime.onInstalled.addListener(restore);
+chrome.runtime.onStartup.addListener(() => { ready = restore().catch(() => {}); });
+chrome.runtime.onInstalled.addListener(() => { ready = restore().catch(() => {}); });
 
 /* --------------------------------------------------------- رویدادهای تب و پنجره */
 
@@ -439,6 +549,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
+    if (ready) await ready;
     switch (msg && msg.type) {
       case 'ACX_UI_FONTS': {
         if (!sender.tab) return { ok: false };
@@ -551,4 +662,4 @@ chrome.action.onClicked.addListener(async (tab) => {
 });
 
 /* راه‌اندازی اولیه */
-restore();
+ready = restore().catch(() => {});

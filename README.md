@@ -34,6 +34,7 @@
 | ⏱️ زمان‌بندی | تعیین زمان شروع و پایان، تعداد کلیک و فاصله ثابت یا تصادفی؛ تنظیم خودکار فاصله بر اساس زمان و تعداد |
 | 🖱️ کنترل کلیک | کلیک چپ، راست یا دابل‌کلیک؛ در مرکز یا نقطه‌ای تصادفی از ناحیه |
 | ⚙️ دو حالت اجرا | ارسال رویداد ورودی از طریق CDP یا شبیه‌سازی کلیک |
+| 🕘 سرخط بورس | انتخاب یک ساعت دقیق (ساعت:دقیقه:ثانیه) برای شلیک کلیک در همان لحظه، با تعداد ضربه قابل تنظیم و تکرار خودکار روزانه؛ مناسب سرخط‌زنی و بازگشایی بازار |
 | 📊 داشبورد زنده | نمایش تعداد کلیک‌ها، زمان سپری‌شده، زمان باقی‌مانده، خطاها و گزارش عملیات |
 | 🔄 حفظ وضعیت | بازگشایی پنل و ادامه عملیات پس از بازخوانی صفحه |
 | 🔒 پردازش محلی | موتور OCR، مدل‌های زبان و فونت همراه افزونه؛ بدون نیاز به اینترنت برای OCR |
@@ -70,6 +71,10 @@
 3. متن صفحه و در صورت نیاز متن تصویر (OCR) را بررسی و ناحیه را تأیید کنید.
 4. زمان‌بندی، تعداد، فاصله و نوع کلیک را تنظیم کنید.
 5. عملیات را آغاز کنید. در هر لحظه می‌توانید آن را متوقف کنید.
+
+### سرخط‌زنی بورس
+
+در گام «زمان‌بندی»، کارت **سرخط بورس** را فعال کنید، ساعت دقیق (ساعت:دقیقه:ثانیه) را انتخاب یا وارد کنید، تعداد ضربه در همان لحظه را مشخص کنید و در صورت نیاز **تکرار روزانه** را روشن کنید. نقطهٔ کلیک چند ثانیه پیش از سرخط آماده می‌شود و کلیک دقیقاً در همان لحظه ارسال می‌شود. برای بهترین دقت، حالت «واقعی مرورگر» را انتخاب کنید و تب را باز نگه دارید.
 
 > [!NOTE]
 > حالت CDP ممکن است نوار اطلاع‌رسانی اشکال‌زدایی مرورگر را نمایش دهد. این رفتار طبیعی مرورگر است. حالت شبیه‌سازی به این نوار نیاز ندارد.
@@ -150,7 +155,7 @@ autoclicker-extension/
 
 ## English overview
 
-Smart Auto Clicker is a Chrome, Edge and Chromium browser extension featuring region selection, DOM text extraction, offline Persian/English OCR, configurable click scheduling, simulated or CDP-based input, and live execution statistics.
+Smart Auto Clicker is a Chrome, Edge and Chromium browser extension featuring region selection, DOM text extraction, offline Persian/English OCR, configurable click scheduling, a precise market-open ("tick") mode with optional daily repeat, simulated or CDP-based input, and live execution statistics.
 
 **Installation:** Download and extract the repository, open your browser's extensions page, enable Developer mode, select Load unpacked, and choose the directory containing `manifest.json`.
 
