@@ -20,7 +20,13 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  const raf2 = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  // انتظار برای دو فریم؛ با مهلت جایگزین تا در تب‌های پس‌زمینه (توقف rAF) هرگز معلق نماند
+  const raf2 = () => new Promise((r) => {
+    let done = false;
+    const fin = () => { if (!done) { done = true; r(); } };
+    requestAnimationFrame(() => requestAnimationFrame(fin));
+    setTimeout(fin, 140);
+  });
 
   const FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
   const fa = (v) => String(v).replace(/\d/g, (d) => FA_DIGITS[+d]);
@@ -51,6 +57,52 @@
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
+  /* ------------------------------------------------ تجزیه و قالب‌بندی تایمر */
+  const toLatinDigits = (s) => String(s)
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+
+  const groupsToSeconds = (parts) => {
+    if (parts.length === 1) return parts[0];
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length === 4) return parts[0] * 86400 + parts[1] * 3600 + parts[2] * 60 + parts[3];
+    return null;
+  };
+
+  // رشته‌هایی مثل «00:00:15»، «02:15»، «15.4» یا «۱۵» را به ثانیه تبدیل می‌کند
+  function parseTimerText(raw) {
+    if (raw == null) return null;
+    const s = toLatinDigits(String(raw)).replace(/[٫]/g, '.').replace(/[：]/g, ':').trim();
+    if (!s) return null;
+    const withColon = s.match(/\d+(?:[:.]\d+){1,3}/g) || [];
+    for (const c of withColon) {
+      const colonParts = c.split(':');
+      if (colonParts.length < 2) continue;
+      const nums = colonParts.map((p, i) => (i === colonParts.length - 1 ? parseFloat(p) : parseInt(p, 10)));
+      if (!nums.every(Number.isFinite)) continue;
+      const val = groupsToSeconds(nums);
+      if (val != null && Number.isFinite(val)) return val;
+    }
+    const single = s.match(/\d+(?:\.\d+)?/);
+    if (single) {
+      const v = parseFloat(single[0]);
+      return Number.isFinite(v) ? v : null;
+    }
+    return null;
+  }
+
+  function formatTimer(sec) {
+    if (sec == null || !Number.isFinite(sec)) return '—';
+    const t = Math.max(0, sec);
+    const h = Math.floor(t / 3600);
+    const m = Math.floor((t % 3600) / 60);
+    const s = Math.floor(t % 60);
+    const frac = t - Math.floor(t);
+    const base = h ? `${pad2(h)}:${pad2(m)}:${pad2(s)}` : `${pad2(m)}:${pad2(s)}`;
+    return fa(base + (frac > 0.001 ? '.' + String(Math.round(frac * 1000)).padStart(3, '0') : ''));
+  }
+
   const rectToDoc = (r) => ({
     x: Math.round(r.left + window.scrollX),
     y: Math.round(r.top + window.scrollY),
@@ -74,8 +126,10 @@
     clickMode: 'cdp',
     tickMode: false,      // حالت سرخط بورس: کلیک در یک ثانیه دقیق
     tickTime: '',
+    tickSource: 'system', // system = ساعت سیستم، page = تایمر داخل صفحه
     tickCount: 1,         // تعداد کلیک در همان لحظه
     repeatDaily: false,   // تکرار روزانه در همین ساعت
+    timerTarget: '',      // زمان هدف روی تایمر صفحه
   };
 
   const state = {
@@ -92,6 +146,13 @@
     minimized: false,
     pos: null,
     tab: 'dom',
+    selPurpose: 'click', // click | button | timer
+    timerRect: null,     // مختصات سند ناحیه تایمر
+    timerPreview: null,
+    timerLive: null,     // { value, text, source, at } یا { error }
+    timerOcr: { status: 'idle', text: '', value: null, error: '' },
+    timerReading: false,
+    timerReadAt: 0,
   };
 
   chrome.storage.local.get('acx_config', (d) => {
@@ -174,6 +235,18 @@
 .tick-repeat{justify-content:flex-start;align-items:flex-start;margin-top:10px;line-height:1.8}
 .tick-repeat input{margin-top:4px;flex:none}
 .form-sect[hidden]{display:none!important}
+.btn.sm{min-height:0;padding:8px 12px;font-size:12.5px;margin-top:8px;border-radius:10px}
+.btn.sm svg{width:15px;height:15px}
+.timer-prev{border-radius:11px;overflow:hidden;border:1px solid rgba(251,191,36,.35);background:
+  repeating-conic-gradient(var(--bg2) 0% 25%,var(--bg) 0% 50%) 50%/14px 14px;display:grid;place-items:center;min-height:54px;max-height:110px;margin-bottom:8px}
+.timer-prev img{max-width:100%;max-height:110px;display:block;object-fit:contain}
+.timer-live{display:flex;align-items:center;gap:7px;background:var(--bg);border:1px solid var(--line);border-radius:11px;
+  padding:7px 10px;font-size:11.5px;color:var(--muted);line-height:1.8;margin-bottom:2px;min-height:36px}
+.timer-live:empty{display:none}
+.timer-live b{color:var(--warn);font-weight:700;font-size:14px;letter-spacing:.5px;font-variant-numeric:tabular-nums;direction:ltr;display:inline-block}
+.timer-live .live-dot{width:7px;height:7px;border-radius:50%;background:var(--warn);flex:none;animation:pulse 1s ease-in-out infinite}
+.timer-live.err{color:var(--bad);border-color:rgba(252,165,165,.3)}
+.rect-pill{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:11.5px;color:var(--muted);text-align:center;direction:ltr}
 .hero{display:grid;place-items:center;text-align:center;gap:8px;padding:8px 6px 2px}
 .hero svg{width:66px;height:66px;color:var(--accent)}
 .hero h2{font-size:14.5px;font-weight:700}
@@ -283,6 +356,8 @@
 .frame{position:fixed;border:2px dashed #38bdf8;border-radius:6px;pointer-events:none;
   box-shadow:0 0 0 3px rgba(56,189,248,.12);transition:opacity .2s}
 .frame span{position:absolute;top:-22px;right:0;background:#24589a;color:#fff;border-radius:7px;padding:2px 7px;font-size:10.5px;font-weight:700;direction:ltr}
+.frame.timer{border-color:#fbbf24;box-shadow:0 0 0 3px rgba(251,191,36,.16)}
+.frame.timer span{background:#b45309}
 `;
 
   const PANEL_CSS = CSS + `
@@ -372,27 +447,38 @@
   function buildPanel() {
     if (panelBuilt) return;
     panelBuilt = true;
-    if (state.job && state.job.state === 'active') state.step = 4;
+    try {
+      const running = !!(state.job && state.job.state === 'active');
+      if (running) state.step = 4;
+      else if (state.step === 4 || (state.step >= 2 && !state.rect)) state.step = 1;
+      state.minimized = running ? !!state.minimized : false;
 
-    host = document.createElement('div');
-    host.setAttribute('data-acx-ignore', '1');
-    host.style.cssText = 'position:fixed;z-index:2147483645;top:18px;left:18px;';
-    shadow = host.attachShadow({ mode: 'open' });
-    applyStyle(shadow, PANEL_CSS);
+      host = document.createElement('div');
+      host.setAttribute('data-acx-ignore', '1');
+      host.style.cssText = 'position:fixed;z-index:2147483645;top:18px;left:18px;';
+      shadow = host.attachShadow({ mode: 'open' });
+      applyStyle(shadow, PANEL_CSS);
 
-    const wrap = document.createElement('div');
-    wrap.className = 'acx';
-    shadow.appendChild(wrap);
-    (document.documentElement || document.body).appendChild(host);
+      const wrap = document.createElement('div');
+      wrap.className = 'acx';
+      shadow.appendChild(wrap);
+      (document.documentElement || document.body).appendChild(host);
 
-    placePanel();
-    if (!window.__ACX_RESIZE_BOUND__) {
-      window.__ACX_RESIZE_BOUND__ = true;
-      window.addEventListener('resize', placePanel);
+      placePanel();
+      if (!window.__ACX_RESIZE_BOUND__) {
+        window.__ACX_RESIZE_BOUND__ = true;
+        window.addEventListener('resize', placePanel);
+      }
+      render();
+      bindPanelEvents();
+      loadUIAssets();
+    } catch (e) {
+      // اگر ساخت پنل به هر دلیلی شکست خورد، وضعیت را پاک کن تا کلیک بعدی دوباره تلاش کند
+      try { if (host) host.remove(); } catch (err) { /* نادیده */ }
+      host = null;
+      shadow = null;
+      panelBuilt = false;
     }
-    render();
-    bindPanelEvents();
-    loadUIAssets();
   }
 
   function placePanel() {
@@ -443,8 +529,8 @@
 
     let body = '';
     if (state.step === 1) body = step1();
-    else if (state.step === 2) body = step2();
-    else if (state.step === 3) body = step3();
+    else if (state.step === 2) body = state.rect ? step2() : step1();
+    else if (state.step === 3) body = state.rect ? step3() : step1();
     else body = step4();
 
     root.innerHTML = `
@@ -457,9 +543,10 @@
       <div class="steps">${stepper}</div>
       <div class="bar"></div>
       <div class="body">${body}</div>
-      <div class="foot"><span>نسخه ۱.۱</span><span>${running ? 'عملیات در حال اجرا' : 'آماده'}</span></div>`;
+      <div class="foot"><span>نسخه ۱.۲</span><span>${running ? 'عملیات در حال اجرا' : 'آماده'}</span></div>`;
     paintLogos();
     if (state.step === 3) {
+      if (state.config.tickMode && state.config.tickSource === 'page') refreshTimerLive();
       updateSummary();
       refreshTickLive();
     }
@@ -534,20 +621,12 @@
   function step3() {
     const c = state.config;
     const r = state.rect;
+    if (!r) return step1();
     const tickOn = !!c.tickMode;
+    const tickSource = c.tickSource === 'page' ? 'page' : 'system';
     const dis = (flag) => flag ? 'disabled' : '';
 
-    const tickCard = `
-      <div class="card tick">
-        <div class="tick-head">
-          <div>
-            <div class="tick-badge"><i></i>سرخط بورس</div>
-            <div style="font-weight:700">کلیک در لحظهٔ دقیق</div>
-            <div style="font-size:11.5px;color:var(--muted);margin-top:1px">در همان ثانیهٔ انتخاب‌شده ضربه می‌زند؛ مناسب سرخط‌زنی و بازگشایی بازار.</div>
-          </div>
-          <label class="chk tick-toggle"><input type="checkbox" data-f="tickMode" ${tickOn ? 'checked' : ''}><span>فعال</span></label>
-        </div>
-        ${tickOn ? `
+    const systemTick = `
         <div class="lbl"><span>ساعت سرخط</span><small>ساعت : دقیقه : ثانیه</small></div>
         <input class="inp" type="time" step="1" data-f="tickTime" value="${escapeHtml(c.tickTime || '')}">
         <div class="chips">
@@ -563,7 +642,47 @@
           <input type="checkbox" data-f="repeatDaily" ${c.repeatDaily ? 'checked' : ''}>
           <span>تکرار روزانه — هر روز در همین ساعت (مثلاً بازگشایی بورس ساعت ۰۹:۰۰:۰۰)</span>
         </label>
-        <div class="note"><span>${ICON.warn}</span><span>نقطهٔ کلیک چند ثانیه قبل آماده می‌شود و در لحظهٔ سرخط شلیک می‌شود. برای بهترین دقت، حالت «واقعی مرورگر» را انتخاب کنید و تب را باز نگه دارید.</span></div>
+        <div class="note"><span>${ICON.warn}</span><span>نقطهٔ کلیک چند ثانیه قبل آماده می‌شود و در لحظهٔ سرخط شلیک می‌شود. برای بهترین دقت، حالت «واقعی مرورگر» را انتخاب کنید و تب را باز نگه دارید.</span></div>`;
+
+    const pageTimerSect = `
+        <div class="lbl"><span>۱) ناحیهٔ تایمر روی صفحه</span><small>کادر دور تایمر یا شمارنده</small></div>
+        ${state.timerPreview ? `<div class="timer-prev"><img src="${state.timerPreview}" alt="پیش‌نمایش تایمر"></div>` : ''}
+        <div class="timer-live" id="acx-timer-live">${timerLiveHtml()}</div>
+        <button class="btn ghost sm" data-act="pick-timer">${ICON.target}<span>${state.timerRect ? 'انتخاب مجدد ناحیهٔ تایمر' : 'انتخاب ناحیهٔ تایمر روی صفحه'}</span></button>
+
+        <div class="lbl"><span>۲) زمان هدف روی تایمر</span><small>بر اساس همان تایمر صفحه</small></div>
+        <input class="inp" type="text" inputmode="decimal" autocomplete="off" data-f="timerTarget" value="${escapeHtml(c.timerTarget || '')}" placeholder="00:00:05">
+        <div class="chips">
+          <button class="chip" data-timertarget="00:00:00">۰۰:۰۰:۰۰</button>
+          <button class="chip" data-timertarget="00:00:05">۰۰:۰۰:۰۵</button>
+          <button class="chip" data-timertarget="00:01:00">۰۰:۰۱:۰۰</button>
+        </div>
+
+        <div class="lbl"><span>۳) ناحیهٔ دکمه (محل کلیک)</span><small>همان ناحیهٔ تأییدشده</small></div>
+        <div class="rect-pill">${fa(r.w)} × ${fa(r.h)} px — (${fa(r.x)} , ${fa(r.y)})</div>
+        <button class="btn ghost sm" data-act="pick-button">${ICON.target}<span>انتخاب مجدد ناحیهٔ دکمه</span></button>
+
+        <div class="lbl"><span>تعداد ضربه در لحظهٔ هدف</span><small>حداقل ۱</small></div>
+        <input class="inp" type="number" min="1" max="50" step="1" data-f="tickCount" value="${escapeHtml(c.tickCount)}">
+        <div class="note"><span>${ICON.warn}</span><span>افزونه تایمر صفحه را پیوسته می‌خواند و در لحظه‌ای که به زمان هدف برسد، روی ناحیهٔ دکمه کلیک می‌کند. اگر تایمر تصویری است (نه متن صفحه)، تب را فعال نگه دارید.</span></div>`;
+
+    const tickCard = `
+      <div class="card tick">
+        <div class="tick-head">
+          <div>
+            <div class="tick-badge"><i></i>سرخط</div>
+            <div style="font-weight:700">کلیک در لحظهٔ دقیق</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:1px">در همان لحظهٔ انتخاب‌شده ضربه می‌زند؛ با ساعت سیستم یا تایمر داخل صفحه.</div>
+          </div>
+          <label class="chk tick-toggle"><input type="checkbox" data-f="tickMode" ${tickOn ? 'checked' : ''}><span>فعال</span></label>
+        </div>
+        ${tickOn ? `
+        <div class="lbl"><span>منبع زمان</span><small>مبنای سرخط‌زنی</small></div>
+        <div class="seg" data-seg="tickSource">
+          <button data-v="system" class="${tickSource === 'system' ? 'on' : ''}">ساعت سیستم</button>
+          <button data-v="page" class="${tickSource === 'page' ? 'on' : ''}">تایمر صفحه</button>
+        </div>
+        ${tickSource === 'page' ? pageTimerSect : systemTick}
         ` : ''}
       </div>`;
 
@@ -630,7 +749,7 @@
       <div id="acx-summary" class="sum"></div>
       <div id="acx-err"></div>
 
-      <button class="btn pri" data-act="start">${ICON.play}<span>${tickOn ? 'ثبت سرخط' : 'شروع عملیات'}</span></button>
+      <button class="btn pri" data-act="start">${ICON.play}<span>${tickOn ? (tickSource === 'page' ? 'شروع پایش تایمر صفحه' : 'ثبت سرخط') : 'شروع عملیات'}</span></button>
       <button class="btn ghost" data-act="back2">بازگشت به تأیید ناحیه</button>`;
   }
 
@@ -649,7 +768,11 @@
     const t = Date.now();
 
     let head;
-    if (active && j.phase === 'waiting') {
+    if (active && j.timeSource === 'page') {
+      const cur = j.timerValue != null ? formatTimer(j.timerValue) : '—';
+      head = `<div class="big"><small>در انتظار تایمر صفحه</small><b class="tnum">${escapeHtml(cur)}</b>
+        <small>هدف: ${escapeHtml(formatTimer(j.timerTarget))} • ${j.stats.clicks ? 'کلیک انجام شد' : 'هنوز کلیک نشده'}</small></div>`;
+    } else if (active && j.phase === 'waiting') {
       head = `<div class="big"><small>${j.tickMode ? 'سرخط بعدی تا' : 'شروع تا'}</small><b>${durStr(j.startTs - t)}</b>
         <small>${j.tickMode ? 'ساعت سرخط' : 'ساعت شروع'} ${timeStr(j.startTs)}${j.repeatDaily ? ' • تکرار روزانه' : ''}</small></div>`;
     } else if (active) {
@@ -677,7 +800,7 @@
       <div class="stats">
         <div class="stat"><small>کلیک انجام‌شده</small><b>${fa(s.clicks)}</b></div>
         <div class="stat"><small>زمان سپری‌شده</small><b>${durStr(elapsed)}</b></div>
-        <div class="stat"><small>${j.repeatDaily ? 'تکرار' : 'مانده تا پایان'}</small><b>${j.repeatDaily ? 'روزانه' : (j.endTs ? remaining : '—')}</b></div>
+        <div class="stat"><small>${j.timeSource === 'page' ? 'منبع زمان' : (j.repeatDaily ? 'تکرار' : 'مانده تا پایان')}</small><b>${j.timeSource === 'page' ? 'تایمر صفحه' : (j.repeatDaily ? 'روزانه' : (j.endTs ? remaining : '—'))}</b></div>
         <div class="stat"><small>خطاها</small><b>${fa(s.errors)}</b></div>
       </div>
       ${logs ? `<div class="log">${logs}</div>` : ''}
@@ -717,10 +840,20 @@
         return;
       }
 
+      const timerTargetChip = e.target.closest('[data-timertarget]');
+      if (timerTargetChip) {
+        state.config.timerTarget = timerTargetChip.dataset.timertarget;
+        saveConfig();
+        render();
+        return;
+      }
+
       const act = e.target.closest('[data-act]');
       if (!act) return;
       const a = act.dataset.act;
-      if (a === 'select') startSelection();
+      if (a === 'select') startSelection('click');
+      else if (a === 'pick-timer') startSelection('timer');
+      else if (a === 'pick-button') startSelection('button');
       else if (a === 'confirm') { state.step = 3; render(); }
       else if (a === 'cancel') { clearRegion(); state.step = 1; render(); }
       else if (a === 'back2') { state.step = 2; render(); }
@@ -780,6 +913,13 @@
       return;
     }
 
+    if (f === 'timerTarget') {
+      c.timerTarget = el.value;
+      saveConfig();
+      updateSummary();
+      return;
+    }
+
     if (TIME_FIELDS.has(f)) {
       c[f] = el.value;
     } else {
@@ -828,6 +968,30 @@
     const c = state.config;
     const nowTs = Date.now();
     const notes = [];
+
+    // سرخط بر اساس تایمر داخل صفحه
+    if (c.tickMode && c.tickSource === 'page') {
+      if (!state.rect) return { error: 'ناحیهٔ دکمه انتخاب نشده است.' };
+      if (!state.timerRect) return { error: 'ناحیهٔ تایمر روی صفحه را انتخاب کنید.' };
+      const target = parseTimerText(c.timerTarget);
+      if (target == null) return { error: 'زمان هدف را درست وارد کنید (مثلاً 00:00:05).' };
+      const tickCount = Math.round(num(c.tickCount));
+      if (!Number.isFinite(tickCount) || tickCount < 1) return { error: 'تعداد ضربه باید حداقل ۱ باشد.' };
+      if (tickCount > 50) return { error: 'حداکثر ۵۰ ضربه مجاز است.' };
+      return {
+        mode: 'page-timer',
+        startTs: nowTs,
+        endTs: null,
+        count: tickCount,
+        minMs: 45,
+        maxMs: 120,
+        timeSource: 'page',
+        timerRect: state.timerRect,
+        timerTarget: target,
+        targetText: formatTimer(target),
+        notes: [],
+      };
+    }
 
     // حالت سرخط بورس: کلیک در یک ثانیهٔ دقیق (با امکان تکرار روزانه)
     if (c.tickMode) {
@@ -907,6 +1071,20 @@
       return;
     }
 
+    if (s.mode === 'page-timer') {
+      const parts = [];
+      parts.push(`تایمر صفحه → هدف: <b>${escapeHtml(s.targetText)}</b>`);
+      parts.push(`ضربه: <b>${fa(s.count)}</b> کلیک روی ناحیهٔ دکمه`);
+      parts.push(`روش: <b>${state.config.clickMode === 'cdp' ? 'واقعی مرورگر' : 'شبیه‌سازی'}</b>`);
+      const live = state.timerLive;
+      if (live && live.value != null) {
+        parts.push(`مقدار فعلی: <b>${escapeHtml(formatTimer(live.value))}</b>`);
+      }
+      errBox.innerHTML = '';
+      el.innerHTML = parts.join(' • ');
+      return;
+    }
+
     if (s.mode === 'tick') {
       const parts = [];
       parts.push(`سرخط: <b>${timeStr(s.startTs)}</b>`);
@@ -940,6 +1118,7 @@
   /* شمارش معکوس زندهٔ سرخط در گام زمان‌بندی */
   function refreshTickLive() {
     if (!shadow || state.step !== 3 || !state.config.tickMode) return;
+    if (state.config.tickSource === 'page') return;
     const el = shadow.querySelector('#acx-tick-live');
     if (!el) return;
     const s = computeSchedule();
@@ -951,6 +1130,104 @@
     const isToday = new Date(s.startTs).toDateString() === new Date().toDateString();
     const when = left <= 0 ? 'در حال اجرا' : `مانده: <b>${durStr(left)}</b>`;
     el.innerHTML = `<span class="live-dot"></span><span>${isToday ? 'امروز' : 'فردا'} ساعت <b>${timeStr(s.startTs)}</b> — ${when}${s.repeatDaily ? ' • هر روز' : ''}</span>`;
+  }
+
+  /* ---------------------------------------------------- تایمر داخل صفحه */
+
+  function timerLiveHtml() {
+    if (!state.timerRect) return '<span>هنوز ناحیهٔ تایمر انتخاب نشده است.</span>';
+    const t = state.timerLive;
+    if (!t) {
+      return state.timerOcr && state.timerOcr.status === 'loading'
+        ? '<span class="spin"><i></i><span>در حال خواندن تایمر…</span></span>'
+        : '<span>در حال خواندن تایمر…</span>';
+    }
+    if (t.error) return `<span class="live-dot" style="background:var(--bad)"></span><span>${escapeHtml(t.error)}</span>`;
+    const shown = t.text && /\d/.test(t.text) ? t.text : formatTimer(t.value);
+    return `<span class="live-dot"></span><span>مقدار فعلی تایمر: <b>${escapeHtml(shown)}</b>${t.source === 'ocr' ? ' <small>(OCR)</small>' : ''}</span>`;
+  }
+
+  function timerVpPayload() {
+    const r = state.timerRect;
+    if (!r) return null;
+    const rect = { x: Math.round(r.x - window.scrollX), y: Math.round(r.y - window.scrollY), w: r.w, h: r.h };
+    const viewport = { w: window.innerWidth, h: window.innerHeight };
+    const inView = rect.x >= 0 && rect.y >= 0 && rect.x + rect.w <= viewport.w && rect.y + rect.h <= viewport.h;
+    return { rect, viewport, dpr: window.devicePixelRatio || 1, inView };
+  }
+
+  function scrollTimerIntoView() {
+    const r = state.timerRect;
+    if (!r) return;
+    const vp = timerVpPayload();
+    if (vp && vp.inView) return;
+    const cx = r.x + r.w / 2;
+    const cy = r.y + r.h / 2;
+    window.scrollTo({
+      left: Math.max(0, cx - window.innerWidth / 2),
+      top: Math.max(0, cy - window.innerHeight / 2),
+      behavior: 'instant',
+    });
+  }
+
+  // خواندن تایمر از تصویر (وقتی ناحیه متن DOM ندارد)
+  async function readTimerByOcr() {
+    const r = state.timerRect;
+    if (!r) return { ok: false, error: 'ناحیهٔ تایمر انتخاب نشده است.' };
+    const vp = timerVpPayload();
+    if (!vp || !vp.inView) return { ok: false, error: 'ناحیهٔ تایمر داخل دید نیست.' };
+    return send({
+      type: 'ACX_READ_TIMER',
+      rect: vp.rect,
+      viewport: vp.viewport,
+      dpr: vp.dpr,
+    });
+  }
+
+  function refreshTimerLive(force) {
+    if (!shadow || state.step !== 3 || !state.config.tickMode || state.config.tickSource !== 'page' || !state.timerRect) return;
+    const el = shadow.querySelector('#acx-timer-live');
+    if (!el) return;
+    const nowTs = Date.now();
+
+    // ۱) متن DOM ناحیه (سریع و دقیق)
+    const domText = extractText(state.timerRect);
+    const domVal = parseTimerText(domText);
+    if (domVal != null) {
+      const m = domText.match(/\d+(?:[:.]\d+){1,3}/);
+      state.timerLive = { value: domVal, text: m ? m[0] : formatTimer(domVal), source: 'dom', at: nowTs };
+      el.className = 'timer-live';
+      el.innerHTML = timerLiveHtml();
+      return;
+    }
+
+    // ۲) خواندن تصویری با محدودیت نرخ
+    if (!force && (state.timerReading || nowTs - state.timerReadAt < 900)) {
+      el.className = 'timer-live' + (state.timerLive && state.timerLive.error ? ' err' : '');
+      el.innerHTML = timerLiveHtml();
+      return;
+    }
+    state.timerReading = true;
+    state.timerReadAt = nowTs;
+    readTimerByOcr().then((res) => {
+      state.timerReading = false;
+      state.timerReadAt = Date.now();
+      if (res && res.ok && res.value != null) {
+        state.timerLive = { value: res.value, text: (res.text || '').trim(), source: 'ocr', at: Date.now() };
+      } else if (res && res.ok) {
+        state.timerLive = { error: 'رقم تایمر خوانده نشد؛ ناحیهٔ واضح‌تری انتخاب کنید.', at: Date.now() };
+      } else {
+        state.timerLive = { error: (res && res.error) || 'خواندن تایمر ناموفق بود', at: Date.now() };
+      }
+      if (shadow && state.step === 3) {
+        const box = shadow.querySelector('#acx-timer-live');
+        if (box) {
+          box.className = 'timer-live' + (state.timerLive && state.timerLive.error ? ' err' : '');
+          box.innerHTML = timerLiveHtml();
+        }
+        updateSummary();
+      }
+    });
   }
 
   function autoInterval() {
@@ -979,12 +1256,21 @@
 
   let ovHost = null;
   let frameEl = null;
+  let timerFrameEl = null;
+  let frameUpdateAll = null;
 
-  function startSelection() {
-    clearRegion();
+  function startSelection(purpose = 'click') {
+    state.selPurpose = purpose === 'timer' || purpose === 'button' ? purpose : 'click';
+    if (state.selPurpose === 'click') { clearRegion(); clearTimerRegion(); }
     destroyOverlay();
 
     if (host) host.style.visibility = 'hidden';
+
+    const hintText = state.selPurpose === 'timer'
+      ? 'کادر دور تایمر/شمارنده صفحه بکشید • رها کنید تا ثبت شود • Esc برای لغو'
+      : (state.selPurpose === 'button'
+        ? 'کادر دور دکمهٔ موردنظر بکشید • رها کنید تا ثبت شود • Esc برای لغو'
+        : 'با ماوس کادر بکشید • رها کنید تا ثبت شود • Esc برای لغو');
 
     ovHost = document.createElement('div');
     ovHost.setAttribute('data-acx-ignore', '1');
@@ -996,7 +1282,7 @@
       <div class="gv" style="position:fixed;background:rgba(99,102,241,.35);pointer-events:none" id="acx-gv"></div>
       <div class="box" id="acx-box" style="display:none"></div>
       <div class="badge" id="acx-badge" style="display:none"></div>
-      <div class="hint">با ماوس کادر بکشید • رها کنید تا ثبت شود • Esc برای لغو</div>`;
+      <div class="hint">${hintText}</div>`;
     (document.documentElement || document.body).appendChild(ovHost);
 
     const box = sh.getElementById("acx-box");
@@ -1042,7 +1328,7 @@
         badge.style.display = 'none';
         const hint = sh.querySelector('.hint');
         hint.textContent = 'ناحیه خیلی کوچک است — دوباره بکشید';
-        setTimeout(() => { hint.textContent = 'با ماوس کادر بکشید • رها کنید تا ثبت شود • Esc برای لغو'; }, 1400);
+        setTimeout(() => { hint.textContent = hintText; }, 1400);
         return;
       }
 
@@ -1082,7 +1368,9 @@
   function cancelSelection() {
     destroyOverlay();
     if (host) host.style.visibility = 'visible';
-    state.step = 1;
+    const fromStep3 = state.selPurpose !== 'click' && !!state.rect;
+    state.selPurpose = 'click';
+    state.step = fromStep3 ? 3 : 1;
     render();
   }
 
@@ -1090,8 +1378,41 @@
     destroyOverlay();
     if (host) host.style.visibility = 'visible';
 
+    const purpose = state.selPurpose;
+    state.selPurpose = 'click';
+    const docRect = rectToDoc({ left: vp.x, top: vp.y, width: vp.w, height: vp.h });
+
+    if (purpose === 'timer') {
+      state.timerRect = docRect;
+      state.timerPreview = null;
+      state.timerLive = null;
+      state.timerOcr = { status: 'loading', text: '', value: null, error: '' };
+      state.timerReading = false;
+      state.timerReadAt = 0;
+      state.step = 3;
+      render();
+      drawFrame();
+      await analyzeTimerRegion();
+      return;
+    }
+
+    if (purpose === 'button') {
+      state.rect = docRect;
+      state.vpRect = vp;
+      state.text = extractText(docRect);
+      state.preview = null;
+      state.truncated = false;
+      state.ocr = { status: 'idle', text: '', confidence: null, progress: 0 };
+      state.step = 3;
+      render();
+      drawFrame();
+      // پیش‌نمایش و متن ناحیه را در پس‌زمینه آماده کن تا در بازگشت به گام ۲ آماده باشد
+      analyzeRegion();
+      return;
+    }
+
     state.vpRect = vp;
-    state.rect = rectToDoc({ left: vp.x, top: vp.y, width: vp.w, height: vp.h });
+    state.rect = docRect;
     state.step = 2;
     state.tab = 'dom';
     state.preview = null;
@@ -1105,45 +1426,61 @@
 
   /* ---------------------------------------------------------- قاب ناحیه */
 
-  function drawFrame() {
-    if (frameEl) frameEl.remove();
-    if (!state.rect) return;
-
-    frameEl = document.createElement('div');
-    frameEl.setAttribute('data-acx-ignore', '1');
-    frameEl.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483640;';
-    const sh = frameEl.attachShadow({ mode: 'open' });
+  function makeFrame(rect, cls) {
+    const el = document.createElement('div');
+    el.setAttribute('data-acx-ignore', '1');
+    el.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483640;';
+    const sh = el.attachShadow({ mode: 'open' });
     applyStyle(sh, CSS_OVERLAY);
-    sh.innerHTML = '<div class="frame"><span></span></div>';
-    frameEl._inner = sh.querySelector('.frame');
-    frameEl._label = sh.querySelector('span');
-    (document.documentElement || document.body).appendChild(frameEl);
+    sh.innerHTML = `<div class="${cls}"><span></span></div>`;
+    const inner = sh.querySelector('div');
+    const label = sh.querySelector('span');
+    (document.documentElement || document.body).appendChild(el);
 
-    const update = () => {
-      if (!frameEl || !state.rect) return;
-      const r = state.rect;
-      const el = frameEl._inner;
-      const vis = r.x + r.w > window.scrollX && r.x < window.scrollX + window.innerWidth
-        && r.y + r.h > window.scrollY && r.y < window.scrollY + window.innerHeight;
-      el.style.opacity = vis ? '1' : '0.25';
-      el.style.left = (r.x - window.scrollX) + 'px';
-      el.style.top = (r.y - window.scrollY) + 'px';
-      el.style.width = r.w + 'px';
-      el.style.height = r.h + 'px';
-      frameEl._label.textContent = `${r.w} × ${r.h}`;
+    el._update = () => {
+      if (!rect) return;
+      const vis = rect.x + rect.w > window.scrollX && rect.x < window.scrollX + window.innerWidth
+        && rect.y + rect.h > window.scrollY && rect.y < window.scrollY + window.innerHeight;
+      inner.style.opacity = vis ? '1' : '0.25';
+      inner.style.left = (rect.x - window.scrollX) + 'px';
+      inner.style.top = (rect.y - window.scrollY) + 'px';
+      inner.style.width = rect.w + 'px';
+      inner.style.height = rect.h + 'px';
+      label.textContent = `${rect.w} × ${rect.h}`;
     };
-    frameEl._update = update;
-    window.addEventListener('scroll', update, true);
-    window.addEventListener('resize', update);
-    update();
+    return el;
+  }
+
+  function drawFrame() {
+    if (frameEl) { frameEl.remove(); frameEl = null; }
+    if (timerFrameEl) { timerFrameEl.remove(); timerFrameEl = null; }
+    if (frameUpdateAll) {
+      window.removeEventListener('scroll', frameUpdateAll, true);
+      window.removeEventListener('resize', frameUpdateAll);
+      frameUpdateAll = null;
+    }
+    if (state.rect) frameEl = makeFrame(state.rect, 'frame');
+    if (state.timerRect) timerFrameEl = makeFrame(state.timerRect, 'frame timer');
+    if (frameEl || timerFrameEl) {
+      frameUpdateAll = () => {
+        if (frameEl && frameEl._update) frameEl._update();
+        if (timerFrameEl && timerFrameEl._update) timerFrameEl._update();
+      };
+      window.addEventListener('scroll', frameUpdateAll, true);
+      window.addEventListener('resize', frameUpdateAll);
+      frameUpdateAll();
+    }
   }
 
   function clearRegion() {
     if (frameEl) {
-      window.removeEventListener('scroll', frameEl._update, true);
-      window.removeEventListener('resize', frameEl._update);
       frameEl.remove();
       frameEl = null;
+    }
+    if (!frameEl && !timerFrameEl && frameUpdateAll) {
+      window.removeEventListener('scroll', frameUpdateAll, true);
+      window.removeEventListener('resize', frameUpdateAll);
+      frameUpdateAll = null;
     }
     state.rect = null;
     state.vpRect = null;
@@ -1151,6 +1488,24 @@
     state.preview = null;
     state.truncated = false;
     state.ocr = { status: 'idle', text: '', confidence: null, progress: 0 };
+  }
+
+  function clearTimerRegion() {
+    if (timerFrameEl) {
+      timerFrameEl.remove();
+      timerFrameEl = null;
+    }
+    if (!frameEl && !timerFrameEl && frameUpdateAll) {
+      window.removeEventListener('scroll', frameUpdateAll, true);
+      window.removeEventListener('resize', frameUpdateAll);
+      frameUpdateAll = null;
+    }
+    state.timerRect = null;
+    state.timerPreview = null;
+    state.timerLive = null;
+    state.timerOcr = { status: 'idle', text: '', value: null, error: '' };
+    state.timerReading = false;
+    state.timerReadAt = 0;
   }
 
   /* ---------------------------------------------------------- عکس‌برداری + OCR */
@@ -1183,26 +1538,80 @@
 
     const rid = ++state.requestId;
     const panelVis = host ? host.style.visibility : '';
+    const frameVis = frameEl ? frameEl.style.visibility : '';
+    const timerFrameVis = timerFrameEl ? timerFrameEl.style.visibility : '';
     if (host) host.style.visibility = 'hidden';
     if (frameEl) frameEl.style.visibility = 'hidden';
-    await raf2();
-    await sleep(90);
+    if (timerFrameEl) timerFrameEl.style.visibility = 'hidden';
 
-    const res = await send({
-      type: 'ACX_ANALYZE',
-      requestId: rid,
-      rect: vpRect,
-      viewport,
-      dpr: window.devicePixelRatio || 1,
-    });
+    // حدس زبان بر اساس متن DOM ناحیه؛ اگر متنی نبود حالت خودکار
+    let lang = 'auto';
+    if (state.text) lang = /[\u0600-\u06FF]/.test(state.text) ? 'fas' : 'eng';
 
-    if (host) host.style.visibility = panelVis;
-    if (frameEl) frameEl.style.visibility = '';
-
-    if (!res || !res.ok) {
-      state.ocr = { status: 'error', text: '', confidence: null, progress: 0, error: (res && res.error) || 'خطا در عکس‌برداری' };
-      if (state.step === 2) render();
+    try {
+      await raf2();
+      await sleep(90);
+      const res = await send({
+        type: 'ACX_ANALYZE',
+        requestId: rid,
+        purpose: 'region',
+        rect: vpRect,
+        viewport,
+        dpr: window.devicePixelRatio || 1,
+        lang,
+      });
+      if (!res || !res.ok) {
+        state.ocr = { status: 'error', text: '', confidence: null, progress: 0, error: (res && res.error) || 'خطا در عکس‌برداری' };
+        if (state.step === 2) render();
+      }
+    } finally {
+      if (host) host.style.visibility = panelVis;
+      if (frameEl) frameEl.style.visibility = frameVis;
+      if (timerFrameEl) timerFrameEl.style.visibility = timerFrameVis;
     }
+  }
+
+  /* عکس‌برداری و خواندن تایمر ناحیه انتخاب‌شده */
+  async function analyzeTimerRegion() {
+    const r = state.timerRect;
+    if (!r) return;
+
+    scrollTimerIntoView();
+    await raf2();
+
+    const vpRect = { x: Math.round(r.x - window.scrollX), y: Math.round(r.y - window.scrollY), w: r.w, h: r.h };
+    const rid = ++state.requestId;
+    const panelVis = host ? host.style.visibility : '';
+    const frameVis = frameEl ? frameEl.style.visibility : '';
+    const timerFrameVis = timerFrameEl ? timerFrameEl.style.visibility : '';
+    if (host) host.style.visibility = 'hidden';
+    if (frameEl) frameEl.style.visibility = 'hidden';
+    if (timerFrameEl) timerFrameEl.style.visibility = 'hidden';
+
+    try {
+      await raf2();
+      await sleep(90);
+      const res = await send({
+        type: 'ACX_ANALYZE',
+        requestId: rid,
+        purpose: 'timer',
+        mode: 'timer',
+        lang: 'eng',
+        rect: vpRect,
+        viewport: { w: window.innerWidth, h: window.innerHeight },
+        dpr: window.devicePixelRatio || 1,
+      });
+      if (!res || !res.ok) {
+        const error = (res && res.error) || 'خطا در عکس‌برداری';
+        state.timerOcr = { status: 'error', text: '', value: null, error };
+        state.timerLive = { error, at: Date.now() };
+      }
+    } finally {
+      if (host) host.style.visibility = panelVis;
+      if (frameEl) frameEl.style.visibility = frameVis;
+      if (timerFrameEl) timerFrameEl.style.visibility = timerFrameVis;
+    }
+    if (state.step === 3) render();
   }
 
   /* ============================================================ متن صفحه */
@@ -1302,7 +1711,10 @@
         minMs: s.minMs,
         maxMs: s.maxMs,
         repeatDaily: s.repeatDaily || false,
-        tickMode: s.mode === 'tick',
+        tickMode: s.mode === 'tick' || s.mode === 'page-timer',
+        timeSource: s.timeSource === 'page' ? 'page' : 'system',
+        timerRect: s.timerRect || null,
+        timerTarget: s.timerTarget != null ? s.timerTarget : null,
         clickType: state.config.clickType,
         target: state.config.target,
         clickMode: state.config.clickMode,
@@ -1506,14 +1918,19 @@
 
       case 'ACX_CAPTURE_RESULT':
         if (msg.requestId === state.requestId) {
-          state.preview = msg.cropUrl;
-          state.truncated = !!msg.truncated;
-          if (state.step === 2) render();
+          if (msg.purpose === 'timer') {
+            state.timerPreview = msg.cropUrl;
+            if (state.step === 3) render();
+          } else {
+            state.preview = msg.cropUrl;
+            state.truncated = !!msg.truncated;
+            if (state.step === 2) render();
+          }
         }
         return false;
 
       case 'ACX_OCR_PROGRESS':
-        if (msg.requestId === state.requestId) {
+        if (msg.requestId === state.requestId && msg.purpose !== 'timer') {
           state.ocr.status = 'loading';
           state.ocr.progress = msg.progress || 0;
           if (state.step === 2 && state.tab === 'ocr') render();
@@ -1522,12 +1939,52 @@
 
       case 'ACX_OCR_RESULT':
         if (msg.requestId === state.requestId) {
-          state.ocr = msg.ok
-            ? { status: 'done', text: msg.text, confidence: msg.confidence, progress: 1 }
-            : { status: 'error', text: '', confidence: null, progress: 0, error: msg.error };
-          if (state.step === 2) render();
+          if (msg.purpose === 'timer') {
+            if (msg.ok) {
+              const value = msg.value != null ? msg.value : parseTimerText(msg.text);
+              state.timerOcr = { status: 'done', text: msg.text || '', value, error: '' };
+              if (value != null) {
+                state.timerLive = { value, text: (msg.text || '').trim(), source: 'ocr', at: Date.now() };
+              } else {
+                state.timerLive = { error: 'رقم تایمر خوانده نشد؛ ناحیهٔ واضح‌تری انتخاب کنید.', at: Date.now() };
+              }
+            } else {
+              state.timerOcr = { status: 'error', text: '', value: null, error: msg.error || '' };
+              state.timerLive = { error: 'خطا در خواندن تایمر: ' + (msg.error || 'نامشخص'), at: Date.now() };
+            }
+            state.timerReadAt = Date.now();
+            if (state.step === 3) render();
+          } else {
+            state.ocr = msg.ok
+              ? { status: 'done', text: msg.text, confidence: msg.confidence, progress: 1 }
+              : { status: 'error', text: '', confidence: null, progress: 0, error: msg.error };
+            if (state.step === 2) render();
+          }
         }
         return false;
+
+      case 'ACX_TIMER_DOM': {
+        try {
+          const r = msg.rect || state.timerRect;
+          if (!r) { sendResponse({ ok: false, error: 'ناحیهٔ تایمر مشخص نیست.' }); return false; }
+          const text = extractText(r);
+          const value = parseTimerText(text);
+          sendResponse({ ok: true, text, value, vp: timerVpPayload() });
+        } catch (e) {
+          sendResponse({ ok: false, error: String(e && e.message ? e.message : e) });
+        }
+        return false;
+      }
+
+      case 'ACX_TIMER_SCROLL': {
+        try {
+          scrollTimerIntoView();
+          sendResponse({ ok: true, vp: timerVpPayload() });
+        } catch (e) {
+          sendResponse({ ok: false, error: String(e && e.message ? e.message : e) });
+        }
+        return false;
+      }
 
       default:
         return false;
@@ -1539,15 +1996,24 @@
   function destroyPanel() {
     destroyOverlay();
     clearRegion();
+    clearTimerRegion();
     if (host) { host.remove(); host = null; shadow = null; }
     panelBuilt = false;
+    // پاک‌سازی وضعیت رابط تا بازگشایی بعدی پنل از ابتدا و سالم شروع شود
+    state.minimized = false;
+    state.selPurpose = 'click';
+    state.step = 1;
+    if (state.job && state.job.state !== 'active') state.job = null;
   }
 
   /* ---------------------------------------------------------- تیک زنده داشبورد */
 
   setInterval(() => {
     if (!panelBuilt) return;
-    if (state.step === 3) refreshTickLive();
+    if (state.step === 3) {
+      refreshTickLive();
+      if (state.config.tickMode && state.config.tickSource === 'page') refreshTimerLive();
+    }
     if (state.job && state.job.state === 'active') {
       if (state.minimized) {
         const p = shadow.querySelector('.ttl p');
