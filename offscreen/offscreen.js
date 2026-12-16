@@ -1,10 +1,10 @@
 /* سند offscreen: برش تصویر ناحیه، پیش‌پردازش تصویر و اجرای OCR با Tesseract (کاملاً آفلاین) */
 
-const workers = new Map();   // lang -> Promise<worker>
+const workers = new Map();   // workerKey -> Promise<worker>
 let activeProgress = null;   // callback پیشرفت درخواست جاری
 let queue = Promise.resolve();
 
-function createWorkerFor(lang) {
+function createWorkerFor(lang, key) {
   return Tesseract.createWorker(lang, 1, {
     workerPath: chrome.runtime.getURL('vendor/tesseract/worker.min.js'),
     corePath: chrome.runtime.getURL('vendor/core'),
@@ -15,15 +15,17 @@ function createWorkerFor(lang) {
       if (activeProgress) activeProgress(m);
     },
   }).catch((e) => {
-    workers.delete(lang);
+    workers.delete(key);
     throw e;
   });
 }
 
-function getWorker(lang) {
-  const key = lang || 'eng';
-  if (!workers.has(key)) workers.set(key, createWorkerFor(key));
-  return workers.get(key);
+/* هر کلید یک ورکر مستقل است. ورکر تایمر جداست تا وایت‌لیست ارقام روی آن
+ * قفل شود و روی ورکرهای متن معمولی اثر نگذارد. */
+function getWorker(key, lang) {
+  const k = key || lang || 'eng';
+  if (!workers.has(k)) workers.set(k, createWorkerFor(lang || k, k));
+  return workers.get(k);
 }
 
 /* اجرای درخواست‌های OCR به‌صورت سریالی تا تنظیمات پارامترها و پیشرفت قاطی نشود */
@@ -161,7 +163,7 @@ function buildOcrImage(img, sx, sy, sw, sh, mode) {
     normHist[g]++;
   }
 
-  // آستانه اوتسو
+  // آستانه اوتسو برای هر دو حالت متن و تایمر
   let totalSum = 0;
   for (let v = 0; v < 256; v++) totalSum += v * normHist[v];
   let sumB = 0;
@@ -274,14 +276,15 @@ function cleanText(t) {
     .trim();
 }
 
-async function recognizeWith(lang, imageUrl, mode, psm) {
-  const worker = await getWorker(lang);
+async function recognizeWith(workerKey, lang, imageUrl, mode, psm) {
+  const worker = await getWorker(workerKey, lang);
   const params = {
     tessedit_pageseg_mode: String(psm),
     preserve_interword_spaces: '1',
     user_defined_dpi: '300',
-    tessedit_char_whitelist: '',
   };
+  // وایت‌لیست فقط روی ورکر اختصاصی تایمر ست می‌شود؛ Tesseract نمی‌تواند پارامتر را
+  // با رشتهٔ خالی به حالت اولیه برگرداند، پس ورکر تایمر نباید برای متن استفاده شود.
   if (mode === 'timer') {
     params.tessedit_pageseg_mode = '7'; // یک خط متن
     params.tessedit_char_whitelist = '0123456789:.,';
@@ -294,35 +297,73 @@ async function recognizeWith(lang, imageUrl, mode, psm) {
   };
 }
 
-async function runOcr(imageUrl, opts = {}) {
-  const mode = opts.mode === 'timer' ? 'timer' : 'text';
-  const lang = opts.lang || 'eng';
-
-  if (mode === 'timer') {
-    const res = await recognizeWith('eng', imageUrl, 'timer', 7);
-    return { ...res, lang: 'eng', value: parseTimerText(res.text) };
-  }
-
-  let res = await recognizeWith(lang === 'fas' ? 'fas' : 'eng', imageUrl, 'text', 6);
-  // اگر متن چندخطی/نامنظم بود و نتیجه ضعیف بود، با PSM خودکار دوباره تلاش کن
-  if (!res.text || (res.confidence != null && res.confidence < 55)) {
-    const alt = await recognizeWith(lang === 'fas' ? 'fas' : 'eng', imageUrl, 'text', 3);
-    if (score(alt) > score(res)) res = alt;
-  }
-  // حالت خودکار: اگر متن انگلیسی نتیجه نداد، مدل فارسی را امتحان کن
-  if (lang === 'auto' && (!res.text || (res.confidence != null && res.confidence < 45))) {
-    try {
-      const fa = await recognizeWith('fas', imageUrl, 'text', 6);
-      if (score(fa) > score(res)) res = fa;
-    } catch (e) { /* مدل فارسی در دسترس نبود */ }
-  }
-  return { ...res, value: null };
-}
-
 function score(r) {
   const len = (r.text || '').replace(/\s+/g, '').length;
   const conf = r.confidence == null ? 0 : r.confidence;
   return len * (conf / 100 + 0.25);
+}
+
+/* انتخاب مدل مناسب:
+ * هر زبان ورکر جدا دارد (fas یا eng). مدل ترکیبی fas+eng در LSTM دقت را پایین می‌آورد.
+ * حالت خودکار هر دو مدل را امتحان می‌کند و بهترین نتیجه را برمی‌دارد.
+ */
+async function runOcr(imageUrl, opts = {}) {
+  const mode = opts.mode === 'timer' ? 'timer' : 'text';
+  const lang = opts.lang || 'auto';
+
+  if (mode === 'timer') {
+    // ورکر مستقل تایمر با وایت‌لیست ارقام
+    const res = await recognizeWith('timer', 'eng', imageUrl, 'timer', 7);
+    return { ...res, lang: 'eng', psm: 7, value: parseTimerText(res.text) };
+  }
+
+  const cache = new Map();
+  const attempts = [];
+  const tryLang = async (code, psm) => {
+    const key = code + ':' + psm;
+    if (!cache.has(key)) {
+      cache.set(key, (async () => {
+        try {
+          const r = await recognizeWith(code, code, imageUrl, 'text', psm);
+          attempts.push({ lang: code, psm, confidence: r.confidence, text: (r.text || '').slice(0, 80) });
+          return { ...r, workerLang: code, psm };
+        } catch (e) {
+          attempts.push({ lang: code, psm, error: String(e && e.message ? e.message : e) });
+          return null;
+        }
+      })());
+    }
+    return cache.get(key);
+  };
+  const better = (a, b) => {
+    if (!a) return b;
+    if (!b) return a;
+    return score(b) > score(a) ? b : a;
+  };
+  const weak = (r, limit = 58) => !r || !r.text || (r.confidence != null && r.confidence < limit);
+
+  let best = null;
+  if (lang === 'fas' || lang === 'eng') {
+    best = await tryLang(lang, 6);
+    if (weak(best)) best = better(best, await tryLang(lang, 3));
+    if (weak(best)) {
+      const other = lang === 'fas' ? 'eng' : 'fas';
+      best = better(best, await tryLang(other, 6));
+    }
+  } else {
+    best = better(await tryLang('eng', 6), await tryLang('fas', 6));
+    if (weak(best)) {
+      best = better(best, better(await tryLang('eng', 3), await tryLang('fas', 3)));
+    }
+  }
+
+  console.debug('[ACX OCR]', {
+    lang,
+    attempts,
+    picked: best ? { lang: best.workerLang, psm: best.psm, confidence: best.confidence } : null,
+  });
+  if (!best) return { text: '', confidence: null, value: null, lang };
+  return { text: best.text, confidence: best.confidence, value: null, lang: best.workerLang, psm: best.psm };
 }
 
 /* -------------------------------------------------------------- پیام‌ها */
@@ -364,7 +405,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
 
     if (msg.type === 'OFF_WARMUP') {
-      await getWorker(msg.lang || 'eng');
+      await getWorker(msg.lang || 'eng', msg.lang || 'eng');
       return { ok: true };
     }
 

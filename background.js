@@ -155,6 +155,8 @@ async function analyzeRegion(tabId, windowId, requestId, rect, viewport, dpr, op
       text: res ? res.text : '',
       value: res && res.value != null ? res.value : null,
       confidence: res ? res.confidence : null,
+      lang: res ? res.lang : null,
+      psm: res && res.psm != null ? res.psm : null,
       error: res ? res.error : 'پاسخی از موتور OCR دریافت نشد',
     }).catch(() => {});
   }).catch((e) => {

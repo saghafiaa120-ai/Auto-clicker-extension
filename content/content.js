@@ -139,13 +139,14 @@
     tickMode: false,      // حالت سرخط بورس: کلیک در یک ثانیه دقیق
     tickTime: '',
     tickSource: 'system', // system = ساعت سیستم، page = تایمر داخل صفحه
+    service: '',          // click | tick-system | tick-page (انتخاب‌شده در صفحهٔ اول)
     tickCount: 1,         // تعداد کلیک در همان لحظه
     repeatDaily: false,   // تکرار روزانه در همین ساعت
     timerTarget: '',      // زمان هدف روی تایمر صفحه
   };
 
   const state = {
-    step: 1,
+    step: 0,
     rect: null,        // مختصات سند
     vpRect: null,      // مختصات دید (viewport)
     text: '',
@@ -247,6 +248,31 @@
 .tick-repeat{justify-content:flex-start;align-items:flex-start;margin-top:10px;line-height:1.8}
 .tick-repeat input{margin-top:4px;flex:none}
 .form-sect[hidden]{display:none!important}
+.svc-hero{text-align:center;padding:2px 4px 4px}
+.svc-hero h2{font-size:15.5px;font-weight:700;line-height:1.7}
+.svc-hero p{font-size:12px;color:var(--muted);line-height:1.9;margin-top:4px}
+.svc-list{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.svc{width:100%;display:flex;align-items:center;gap:11px;text-align:right;cursor:pointer;font:inherit;color:var(--fg);
+  background:linear-gradient(160deg,rgba(255,255,255,.04),rgba(255,255,255,.01)),var(--bg2);
+  border:1px solid var(--line);border-radius:15px;padding:12px 12px;transition:.16s;position:relative;overflow:hidden}
+.svc:hover{border-color:var(--accent);transform:translateY(-1px);box-shadow:0 10px 24px rgba(0,0,0,.28),inset 0 0 22px rgba(62,199,246,.06)}
+.svc.on{border-color:rgba(62,199,246,.65);box-shadow:0 0 0 3px rgba(62,199,246,.12),inset 0 0 26px rgba(62,199,246,.08)}
+.svc-ic{width:42px;height:42px;border-radius:12px;flex:none;display:grid;place-items:center;color:#8fd4ff;
+  background:linear-gradient(145deg,#0d1830,#16294a);border:1px solid #2f4a74;box-shadow:inset 0 0 14px rgba(94,168,255,.12)}
+.svc-ic svg{width:21px;height:21px}
+.svc:nth-child(2) .svc-ic{color:#ffd27a;border-color:#5b4a2a;background:linear-gradient(145deg,#241a0d,#2c2416)}
+.svc:nth-child(3) .svc-ic{color:#7ef0d0;border-color:#2a5b52;background:linear-gradient(145deg,#0c2422,#12302c)}
+.svc-txt{flex:1;min-width:0}
+.svc-txt b{display:block;font-size:13.5px;font-weight:700;line-height:1.7}
+.svc-txt small{display:block;font-size:11.5px;color:var(--muted);line-height:1.8}
+.svc-tag{display:inline-block;margin-top:4px;font-size:10.5px;font-weight:700;color:var(--accent2);
+  background:rgba(62,199,246,.1);border:1px solid rgba(62,199,246,.28);border-radius:999px;padding:1px 8px}
+.svc-arrow{flex:none;color:var(--muted);font-size:18px;line-height:1;transition:.16s}
+.svc:hover .svc-arrow{color:var(--accent);transform:translateX(-3px)}
+.svc-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.svc-chip{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:var(--accent2);
+  background:rgba(62,199,246,.1);border:1px solid rgba(62,199,246,.32);border-radius:999px;padding:3px 10px}
+.svc-chip svg{width:13px;height:13px}
 .btn.sm{min-height:0;padding:8px 12px;font-size:12.5px;margin-top:8px;border-radius:10px}
 .btn.sm svg{width:15px;height:15px}
 .timer-prev{border-radius:11px;overflow:hidden;border:1px solid rgba(251,191,36,.35);background:
@@ -454,6 +480,9 @@
     redo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
     warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg>',
     copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>',
+    cursor: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3l14 8-6 1.6L10 19z"/></svg>',
+    clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.2 2"/></svg>',
+    timer: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2h6"/><path d="M12 2v3"/><circle cx="12" cy="13.5" r="8"/><path d="M12 9.5v4l2.6 1.6"/></svg>',
   };
 
   function buildPanel() {
@@ -461,8 +490,9 @@
     panelBuilt = true;
     try {
       const running = !!(state.job && state.job.state === 'active');
+      // در هر بار باز شدن پنل، ابتدا صفحهٔ انتخاب سرویس نمایش داده می‌شود
       if (running) state.step = 4;
-      else if (state.step === 4 || (state.step >= 2 && !state.rect)) state.step = 1;
+      else state.step = 0;
       state.minimized = running ? !!state.minimized : false;
 
       host = document.createElement('div');
@@ -532,15 +562,17 @@
       return;
     }
 
+    const isHome = state.step === 0;
     const steps = ['انتخاب', 'تأیید', 'زمان‌بندی', 'اجرا'];
-    const stepper = steps.map((s, i) => {
+    const stepper = isHome ? '' : steps.map((s, i) => {
       const n = i + 1;
       const cls = n === state.step ? 'on' : (n < state.step ? 'done' : '');
       return `<div class="stp ${cls}"><i>${n < state.step ? '✓' : fa(n)}</i><span>${s}</span></div>`;
     }).join('');
 
     let body = '';
-    if (state.step === 1) body = step1();
+    if (state.step === 0) body = step0();
+    else if (state.step === 1) body = step1();
     else if (state.step === 2) body = state.rect ? step2() : step1();
     else if (state.step === 3) body = state.rect ? step3() : step1();
     else body = step4();
@@ -548,17 +580,17 @@
     root.innerHTML = `
       <div class="hdr" data-act="drag">
         <div class="logo">${ICON.logo}</div>
-        <div class="ttl"><h1>اتوکلیکر هوشمند</h1><p>انتخاب ناحیه • زمان‌بندی • اجرا</p></div>
+        <div class="ttl"><h1>اتوکلیکر هوشمند</h1><p>${isHome ? 'ابتدا سرویس موردنظر را انتخاب کنید' : 'انتخاب ناحیه • زمان‌بندی • اجرا'}</p></div>
         ${running ? `<button class="ib" data-act="min" title="کوچک‌کردن">—</button>` : ''}
         <button class="ib" data-act="close" title="بستن">×</button>
       </div>
-      <div class="steps">${stepper}</div>
-      <div class="bar"></div>
+      ${isHome ? '' : `<div class="steps">${stepper}</div>
+      <div class="bar"></div>`}
       <div class="body">${body}</div>
-      <div class="foot"><span>نسخه ۱.۲</span><span>${running ? 'عملیات در حال اجرا' : 'آماده'}</span></div>`;
+      <div class="foot"><span>نسخه ۱.۳</span><span>${running ? 'عملیات در حال اجرا' : 'آماده'}</span></div>`;
     paintLogos();
     if (state.step === 3) {
-      if (state.config.tickMode && state.config.tickSource === 'page') refreshTimerLive();
+      if (serviceOf() === 'tick-page') refreshTimerLive();
       updateSummary();
       refreshTickLive();
     }
@@ -566,14 +598,96 @@
     if (nextBody && scrollTop) nextBody.scrollTop = scrollTop;
   }
 
+  /* ---------------------------------------------------------- گام ۰: انتخاب سرویس */
+
+  function serviceOf() {
+    const c = state.config;
+    if (c.service === 'click' || c.service === 'tick-system' || c.service === 'tick-page') return c.service;
+    if (c.tickMode) return c.tickSource === 'page' ? 'tick-page' : 'tick-system';
+    return 'click';
+  }
+
+  function serviceLabel(svc) {
+    if (svc === 'tick-system') return 'سرخط با ساعت سیستم';
+    if (svc === 'tick-page') return 'سرخط با تایمر صفحه';
+    return 'کلیک خودکار';
+  }
+
+  function chooseService(svc) {
+    if (svc !== 'click' && svc !== 'tick-system' && svc !== 'tick-page') return;
+    const prev = serviceOf();
+    state.config.service = svc;
+    state.config.tickMode = svc !== 'click';
+    state.config.tickSource = svc === 'tick-page' ? 'page' : 'system';
+    saveConfig();
+    // سرویس انتخاب‌شده بلافاصله باز می‌شود؛ با تغییر سرویس، ناحیه‌های قبلی پاک می‌شوند
+    if (prev !== svc) {
+      clearRegion();
+      clearTimerRegion();
+      state.step = 1;
+    } else {
+      state.step = state.rect ? 3 : 1;
+    }
+    render();
+  }
+
+  function step0() {
+    const cur = serviceOf();
+    const cards = [
+      {
+        id: 'click', icon: ICON.cursor, title: 'کلیک خودکار',
+        desc: 'کلیک دوره‌ای روی یک ناحیه با فاصلهٔ ثابت یا تصادفی، تعداد و زمان‌بندی دلخواه',
+        tag: 'ساده و انعطاف‌پذیر',
+      },
+      {
+        id: 'tick-system', icon: ICON.clock, title: 'سرخط با ساعت سیستم',
+        desc: 'کلیک در یک ثانیهٔ دقیق از ساعت سیستم؛ مناسب بازگشایی بازار با امکان تکرار روزانه',
+        tag: 'دقیق تا میلی‌ثانیه',
+      },
+      {
+        id: 'tick-page', icon: ICON.timer, title: 'سرخط با تایمر صفحه',
+        desc: 'خواندن ساعت یا شمارندهٔ داخل صفحه (متن یا تصویر) و کلیک در لحظهٔ رسیدن به زمان هدف',
+        tag: 'مبتنی بر تایمر سایت',
+      },
+    ];
+    return `
+      <div class="svc-hero">
+        <h2>چه سرویسی می‌خواهید؟</h2>
+        <p>ابتدا نوع عملیات را انتخاب کنید؛ سپس ناحیه و تنظیمات مربوط به همان سرویس را انجام می‌دهید.</p>
+      </div>
+      <div class="svc-list">
+        ${cards.map((s) => `
+          <button class="svc${cur === s.id ? ' on' : ''}" data-act="service" data-service="${s.id}">
+            <span class="svc-ic">${s.icon}</span>
+            <span class="svc-txt">
+              <b>${s.title}</b>
+              <small>${s.desc}</small>
+              <span class="svc-tag">${s.tag}</span>
+            </span>
+            <span class="svc-arrow">‹</span>
+          </button>`).join('')}
+      </div>
+      <div class="note"><span>${ICON.warn}</span><span>پس از انتخاب سرویس، ناحیهٔ موردنظر را روی صفحه مشخص می‌کنید و سپس تنظیمات همان سرویس نمایش داده می‌شود.</span></div>`;
+  }
+
   /* ---------------------------------------------------------- گام ۱ */
 
   function step1() {
+    const svc = serviceOf();
+    const isTick = svc !== 'click';
+    const heading = isTick ? 'ناحیهٔ دکمه (محل کلیک) را مشخص کنید' : 'محدوده کلیک را مشخص کنید';
+    const desc = isTick
+      ? 'روی دکمه زیر بزنید و با ماوس کادری دور دکمه یا بخشی که باید در لحظهٔ سرخط کلیک شود بکشید.'
+      : 'روی دکمه زیر بزنید و سپس با ماوس یک کادر دور بخش دلخواه صفحه بکشید.';
     return `
+      <div class="svc-bar">
+        <span class="svc-chip">${svc === 'tick-system' ? ICON.clock : svc === 'tick-page' ? ICON.timer : ICON.cursor}<span>${serviceLabel(svc)}</span></span>
+        <button class="chip" data-act="services">تغییر سرویس</button>
+      </div>
       <div class="hero">
         ${ICON.target}
-        <h2>محدوده کلیک را مشخص کنید</h2>
-        <p>روی دکمه زیر بزنید و سپس با ماوس یک کادر دور بخش دلخواه صفحه بکشید.</p>
+        <h2>${heading}</h2>
+        <p>${desc}</p>
       </div>
       <button class="btn pri" data-act="select">${ICON.target}<span>انتخاب ناحیه روی صفحه</span></button>
       <div class="note"><span>${ICON.warn}</span><span>پنل هنگام انتخاب موقتاً پنهان می‌شود تا کادر دقیق‌تری بکشید. با کلید Esc می‌توانید لغو کنید.</span></div>`;
@@ -619,6 +733,11 @@
         <button data-act="tab" data-tab="ocr" class="${tab === 'ocr' ? 'on' : ''}">متن تصویر (OCR)</button>
       </div>
       ${content}
+      ${tab === 'ocr' && ocr.status === 'done' && ocr.text ? `
+      <div class="meta">
+        <span class="tag">دقت تشخیص: <b>${ocr.confidence != null ? fa(ocr.confidence) + '٪' : '—'}</b></span>
+        <span class="tag">مدل: <b>${ocr.lang === 'fas' ? 'فارسی' : ocr.lang === 'eng' ? 'انگلیسی' : '—'}</b></span>
+      </div>` : ''}
 
       <div class="note ok"><span>${ICON.check}</span><span>آیا این ناحیه را تأیید می‌کنید؟ پس از تأیید، زمان‌بندی کلیک‌ها را تنظیم می‌کنید.</span></div>
       <button class="btn pri" data-act="confirm">${ICON.check}<span>تأیید و ادامه</span></button>
@@ -634,9 +753,11 @@
     const c = state.config;
     const r = state.rect;
     if (!r) return step1();
-    const tickOn = !!c.tickMode;
-    const tickSource = c.tickSource === 'page' ? 'page' : 'system';
+    const svc = serviceOf();
+    const tickOn = svc !== 'click';
+    const tickSource = svc === 'tick-page' ? 'page' : 'system';
     const dis = (flag) => flag ? 'disabled' : '';
+    const svcIcon = svc === 'tick-system' ? ICON.clock : svc === 'tick-page' ? ICON.timer : ICON.cursor;
 
     const systemTick = `
         <div class="lbl"><span>ساعت سرخط</span><small>ساعت : دقیقه : ثانیه</small></div>
@@ -678,27 +799,26 @@
         <input class="inp" type="number" min="1" max="50" step="1" data-f="tickCount" value="${escapeHtml(c.tickCount)}">
         <div class="note"><span>${ICON.warn}</span><span>تایمر می‌تواند ساعت (مثل 19:33:00) یا شمارنده (مثل 00:00:15) باشد. افزونه مقدار تایمر را پیوسته می‌خواند و در لحظهٔ رسیدن به زمان هدف، روی ناحیهٔ دکمه کلیک می‌کند. اگر تایمر تصویری است (نه متن صفحه)، تب را فعال نگه دارید.</span></div>`;
 
-    const tickCard = `
-      <div class="card tick">
+    const tickCard = tickOn ? `
+      <div class="card tick mt">
         <div class="tick-head">
           <div>
-            <div class="tick-badge"><i></i>سرخط</div>
+            <div class="tick-badge"><i></i>${svc === 'tick-page' ? 'سرخط با تایمر صفحه' : 'سرخط با ساعت سیستم'}</div>
             <div style="font-weight:700">کلیک در لحظهٔ دقیق</div>
-            <div style="font-size:11.5px;color:var(--muted);margin-top:1px">در همان لحظهٔ انتخاب‌شده ضربه می‌زند؛ با ساعت سیستم یا تایمر داخل صفحه.</div>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:1px">${svc === 'tick-page'
+              ? 'تایمر داخل صفحه پیوسته خوانده می‌شود و در لحظهٔ رسیدن به زمان هدف کلیک می‌شود.'
+              : 'در همان ثانیهٔ انتخاب‌شده از ساعت سیستم ضربه می‌زند؛ مناسب سرخط‌زنی و بازگشایی بازار.'}</div>
           </div>
-          <label class="chk tick-toggle"><input type="checkbox" data-f="tickMode" ${tickOn ? 'checked' : ''}><span>فعال</span></label>
         </div>
-        ${tickOn ? `
-        <div class="lbl"><span>منبع زمان</span><small>مبنای سرخط‌زنی</small></div>
-        <div class="seg" data-seg="tickSource">
-          <button data-v="system" class="${tickSource === 'system' ? 'on' : ''}">ساعت سیستم</button>
-          <button data-v="page" class="${tickSource === 'page' ? 'on' : ''}">تایمر صفحه</button>
-        </div>
-        ${tickSource === 'page' ? pageTimerSect : systemTick}
-        ` : ''}
-      </div>`;
+        ${svc === 'tick-page' ? pageTimerSect : systemTick}
+      </div>` : '';
 
     return `
+      <div class="svc-bar">
+        <span class="svc-chip">${svcIcon}<span>${serviceLabel(svc)}</span></span>
+        <button class="chip" data-act="services">تغییر سرویس</button>
+      </div>
+
       <div class="card">
         <div style="font-size:12px;color:var(--muted)">ناحیه تأییدشده</div>
         <div style="font-weight:700;margin-top:2px">${fa(r.w)} × ${fa(r.h)} پیکسل — موقعیت (${fa(r.x)} , ${fa(r.y)})</div>
@@ -771,8 +891,8 @@
     const j = state.job;
     if (!j) {
       return `<div class="hero">${ICON.target}<h2>عملیاتی ثبت نشده</h2>
-        <p>برای شروع، ابتدا یک ناحیه از صفحه انتخاب کنید.</p></div>
-        <button class="btn pri" data-act="select">${ICON.target}<span>انتخاب ناحیه</span></button>`;
+        <p>برای شروع، یک سرویس را انتخاب کنید و سپس ناحیهٔ موردنظر را روی صفحه مشخص کنید.</p></div>
+        <button class="btn pri" data-act="services">${ICON.target}<span>انتخاب سرویس</span></button>`;
     }
 
     const s = j.stats;
@@ -818,7 +938,7 @@
       ${logs ? `<div class="log">${logs}</div>` : ''}
       ${active
         ? `<button class="btn danger" data-act="stop">${ICON.stop}<span>توقف عملیات</span></button>`
-        : `<button class="btn pri" data-act="select">${ICON.target}<span>عملیات جدید</span></button>
+        : `<button class="btn pri" data-act="services">${ICON.target}<span>عملیات جدید</span></button>
            <button class="btn ghost" data-act="back3">ویرایش زمان‌بندی</button>`}`;
   }
 
@@ -878,7 +998,9 @@
       const act = e.target.closest('[data-act]');
       if (!act) return;
       const a = act.dataset.act;
-      if (a === 'select') startSelection('click');
+      if (a === 'service') chooseService(act.dataset.service);
+      else if (a === 'services') { state.step = 0; render(); }
+      else if (a === 'select') startSelection('click');
       else if (a === 'pick-timer') startSelection('timer');
       else if (a === 'pick-button') startSelection('button');
       else if (a === 'confirm') { state.step = 3; render(); }
@@ -1979,7 +2101,7 @@
             if (state.step === 3) render();
           } else {
             state.ocr = msg.ok
-              ? { status: 'done', text: msg.text, confidence: msg.confidence, progress: 1 }
+              ? { status: 'done', text: msg.text, confidence: msg.confidence, lang: msg.lang || '', psm: msg.psm || null, progress: 1 }
               : { status: 'error', text: '', confidence: null, progress: 0, error: msg.error };
             if (state.step === 2) render();
           }
@@ -2025,7 +2147,7 @@
     // پاک‌سازی وضعیت رابط تا بازگشایی بعدی پنل از ابتدا و سالم شروع شود
     state.minimized = false;
     state.selPurpose = 'click';
-    state.step = 1;
+    state.step = 0;
     if (state.job && state.job.state !== 'active') state.job = null;
   }
 
