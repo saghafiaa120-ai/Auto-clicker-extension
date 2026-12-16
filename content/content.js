@@ -103,6 +103,18 @@
     return fa(base + (frac > 0.001 ? '.' + String(Math.round(frac * 1000)).padStart(3, '0') : ''));
   }
 
+  // قالب‌بندی زمان هدف مطابق قالب تایمر صفحه (مثلاً 19:33:00 یا 00:35)
+  function formatLikeTimer(seconds, sampleText) {
+    const s = ((Math.round(seconds) % 86400) + 86400) % 86400;
+    const colons = (String(toLatinDigits(sampleText || '')).match(/:/g) || []).length;
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const sec = s % 60;
+    if (colons >= 2) return `${pad2(h)}:${pad2(m)}:${pad2(sec)}`;
+    if (colons === 1) return `${pad2(Math.floor(s / 60))}:${pad2(sec)}`;
+    return String(s);
+  }
+
   const rectToDoc = (r) => ({
     x: Math.round(r.left + window.scrollX),
     y: Math.round(r.top + window.scrollY),
@@ -651,11 +663,11 @@
         <button class="btn ghost sm" data-act="pick-timer">${ICON.target}<span>${state.timerRect ? 'انتخاب مجدد ناحیهٔ تایمر' : 'انتخاب ناحیهٔ تایمر روی صفحه'}</span></button>
 
         <div class="lbl"><span>۲) زمان هدف روی تایمر</span><small>بر اساس همان تایمر صفحه</small></div>
-        <input class="inp" type="text" inputmode="decimal" autocomplete="off" data-f="timerTarget" value="${escapeHtml(c.timerTarget || '')}" placeholder="00:00:05">
+        <input class="inp" type="text" inputmode="decimal" autocomplete="off" data-f="timerTarget" value="${escapeHtml(c.timerTarget || '')}" placeholder="19:33:00 یا 00:00:05">
         <div class="chips">
-          <button class="chip" data-timertarget="00:00:00">۰۰:۰۰:۰۰</button>
-          <button class="chip" data-timertarget="00:00:05">۰۰:۰۰:۰۵</button>
-          <button class="chip" data-timertarget="00:01:00">۰۰:۰۱:۰۰</button>
+          <button class="chip" data-timeradd="5">+۵ ثانیه از تایمر</button>
+          <button class="chip" data-timeradd="10">+۱۰ ثانیه از تایمر</button>
+          <button class="chip" data-timeradd="30">+۳۰ ثانیه از تایمر</button>
         </div>
 
         <div class="lbl"><span>۳) ناحیهٔ دکمه (محل کلیک)</span><small>همان ناحیهٔ تأییدشده</small></div>
@@ -664,7 +676,7 @@
 
         <div class="lbl"><span>تعداد ضربه در لحظهٔ هدف</span><small>حداقل ۱</small></div>
         <input class="inp" type="number" min="1" max="50" step="1" data-f="tickCount" value="${escapeHtml(c.tickCount)}">
-        <div class="note"><span>${ICON.warn}</span><span>افزونه تایمر صفحه را پیوسته می‌خواند و در لحظه‌ای که به زمان هدف برسد، روی ناحیهٔ دکمه کلیک می‌کند. اگر تایمر تصویری است (نه متن صفحه)، تب را فعال نگه دارید.</span></div>`;
+        <div class="note"><span>${ICON.warn}</span><span>تایمر می‌تواند ساعت (مثل 19:33:00) یا شمارنده (مثل 00:00:15) باشد. افزونه مقدار تایمر را پیوسته می‌خواند و در لحظهٔ رسیدن به زمان هدف، روی ناحیهٔ دکمه کلیک می‌کند. اگر تایمر تصویری است (نه متن صفحه)، تب را فعال نگه دارید.</span></div>`;
 
     const tickCard = `
       <div class="card tick">
@@ -843,6 +855,21 @@
       const timerTargetChip = e.target.closest('[data-timertarget]');
       if (timerTargetChip) {
         state.config.timerTarget = timerTargetChip.dataset.timertarget;
+        saveConfig();
+        render();
+        return;
+      }
+
+      const timerAdd = e.target.closest('[data-timeradd]');
+      if (timerAdd) {
+        const live = state.timerLive;
+        if (!live || live.value == null) {
+          const box = shadow.querySelector('#acx-err');
+          if (box) box.innerHTML = `<div class="note bad"><span>${ICON.warn}</span><span>ابتدا مقدار فعلی تایمر خوانده شود؛ چند لحظه صبر کنید و دوباره بزنید.</span></div>`;
+          return;
+        }
+        const add = Number(timerAdd.dataset.timeradd) || 0;
+        state.config.timerTarget = formatLikeTimer(live.value + add, live.text || '');
         saveConfig();
         render();
         return;
@@ -1526,15 +1553,6 @@
         behavior: 'instant',
       });
     }
-    await raf2();
-
-    const vpRect = {
-      x: r.x - window.scrollX,
-      y: r.y - window.scrollY,
-      w: r.w,
-      h: r.h,
-    };
-    const viewport = { w: window.innerWidth, h: window.innerHeight };
 
     const rid = ++state.requestId;
     const panelVis = host ? host.style.visibility : '';
@@ -1550,6 +1568,13 @@
 
     try {
       await raf2();
+      const vpRect = {
+        x: r.x - window.scrollX,
+        y: r.y - window.scrollY,
+        w: r.w,
+        h: r.h,
+      };
+      const viewport = { w: window.innerWidth, h: window.innerHeight };
       await sleep(90);
       const res = await send({
         type: 'ACX_ANALYZE',
@@ -1576,10 +1601,6 @@
     const r = state.timerRect;
     if (!r) return;
 
-    scrollTimerIntoView();
-    await raf2();
-
-    const vpRect = { x: Math.round(r.x - window.scrollX), y: Math.round(r.y - window.scrollY), w: r.w, h: r.h };
     const rid = ++state.requestId;
     const panelVis = host ? host.style.visibility : '';
     const frameVis = frameEl ? frameEl.style.visibility : '';
@@ -1589,7 +1610,9 @@
     if (timerFrameEl) timerFrameEl.style.visibility = 'hidden';
 
     try {
+      scrollTimerIntoView();
       await raf2();
+      const vpRect = { x: Math.round(r.x - window.scrollX), y: Math.round(r.y - window.scrollY), w: r.w, h: r.h };
       await sleep(90);
       const res = await send({
         type: 'ACX_ANALYZE',

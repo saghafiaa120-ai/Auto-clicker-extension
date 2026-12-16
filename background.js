@@ -328,6 +328,7 @@ function initPageTimer() {
     rate: 0,               // میلی‌ثانیه به ازای هر واحد ثانیه تایمر (۰ = نامشخص)
     prevChange: null,      // تغییر قبلی مقدار: { at, value }
     armed: false,          // مقدار در سمت «قبل از هدف» دیده شده است
+    notArmedSince: 0,      // زمان شروع «هدف گذشته» برای تایمرهای صعودی
     waitingResetLogged: false,
     fired: false,
     preparing: false,
@@ -457,6 +458,7 @@ function processPageTimerSample(v, t) {
       if (pt.dir !== newDir) {
         pt.dir = newDir;
         pt.armed = false;
+        pt.notArmedSince = 0;
         pt.lastChange = null;
         pt.prevChange = null;
         pt.rate = 0;
@@ -484,7 +486,7 @@ function processPageTimerSample(v, t) {
   if (pt.dir === 0) pt.dir = target < v - eps ? -1 : (target > v + eps ? 1 : 0);
 
   if (pt.dir < 0) {
-    if (v > target + eps) pt.armed = true;
+    if (v > target + eps) { pt.armed = true; pt.notArmedSince = 0; }
     else if (Math.abs(v - target) <= eps) return true;
     else if (!pt.armed && !pt.waitingResetLogged) {
       pt.waitingResetLogged = true;
@@ -492,7 +494,7 @@ function processPageTimerSample(v, t) {
     }
     if (pt.armed && v <= target + eps) return true;
   } else if (pt.dir > 0) {
-    if (v < target - eps) pt.armed = true;
+    if (v < target - eps) { pt.armed = true; pt.notArmedSince = 0; }
     else if (Math.abs(v - target) <= eps) return true;
     else if (!pt.armed && !pt.waitingResetLogged) {
       pt.waitingResetLogged = true;
@@ -610,6 +612,16 @@ async function pageTimerTick() {
 
   const reached = processPageTimerSample(sample.value, t);
   if (reached) return firePageTimerTick();
+
+  // تایمر صعودی (ساعت) که از قبل از هدف گذشته باشد هرگز به هدف نمی‌رسد؛ به کاربر اطلاع بده
+  if (pt.dir > 0 && !pt.armed) {
+    if (!pt.notArmedSince) pt.notArmedSince = now();
+    else if (now() - pt.notArmedSince > 3000) {
+      return finish('error', 'زمان هدف روی تایمر صفحه گذشته است؛ زمان هدف را جلوتر انتخاب کنید.');
+    }
+  } else if (pt.armed) {
+    pt.notArmedSince = 0;
+  }
 
   // به‌روزرسانی داشبورد با محدودیت نرخ
   if (t - pt.lastReportAt >= 250 || pt.lastReportValue !== sample.value) {
