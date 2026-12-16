@@ -1,169 +1,97 @@
 <div align="center">
 
-<img src="icons/Neon%20Auto%20Clicker%20Icon.png" alt="Smart Auto Clicker logo" width="140">
+<img src="icons/Neon%20Auto%20Clicker%20Icon.png" alt="Smart Auto Clicker logo" width="120">
 
 # Smart Auto Clicker | اتوکلیکر هوشمند
 
-**انتخاب دقیق، زمان‌بندی هوشمند، کنترل کامل.**
+افزونهٔ فارسی برای انتخاب ناحیه، خواندن متن و زمان‌بندی کلیک در صفحهٔ وب
 
-*Region-based browser automation with offline OCR and flexible scheduling.*
+**Chrome & Edge · Manifest V3 · Offline Persian and English OCR**
 
-![Chrome](https://img.shields.io/badge/Chrome-Supported-4285F4?style=flat-square&logo=googlechrome&logoColor=white)
-![Edge](https://img.shields.io/badge/Edge-Supported-0078D7?style=flat-square)
-![OCR](https://img.shields.io/badge/OCR-Offline-14B8A6?style=flat-square)
-![Languages](https://img.shields.io/badge/OCR-FA%20%7C%20EN-6366F1?style=flat-square)
-
-[دانلود پروژه](https://github.com/saghafiaa120-ai/Auto-clicker-extension/archive/refs/heads/master.zip) · [راهنمای نصب](#installation) · [گزارش مشکل](https://github.com/saghafiaa120-ai/Auto-clicker-extension/issues)
+[Download ZIP](https://github.com/saghafiaa120-ai/Auto-clicker-extension/archive/refs/heads/master.zip) · [راهنمای فارسی](#fa-guide) · [English quick start](#english-quick-start) · [Report an issue](https://github.com/saghafiaa120-ai/Auto-clicker-extension/issues)
 
 </div>
 
----
-
+<a id="fa-guide"></a>
 <div dir="rtl">
 
-## معرفی
+## اتوکلیکر چه کار می‌کند؟
 
-اتوکلیکر هوشمند یک افزونه برای مرورگرهای مبتنی بر Chromium است که امکان کلیک خودکار روی ناحیه‌ای دلخواه از صفحه وب را فراهم می‌کند. رابط فارسی، پیش‌نمایش ناحیه، تشخیص متن آفلاین و زمان‌بندی قابل تنظیم، کنترل عملیات را ساده‌تر می‌کنند.
+روی صفحه کادری رسم کنید، متن و پیش‌نمایش آن را بررسی کنید و برای همان ناحیه یک عملیات کلیک تعریف کنید. افزونه متن قابل انتخاب صفحه را از DOM می‌خواند و برای متن داخل تصویر از OCR آفلاین فارسی و انگلیسی استفاده می‌کند. OCR برای بررسی ناحیه است؛ محل کلیک با کادر تعیین می‌شود، نه با متن تشخیص‌داده‌شده.
 
-## امکانات
+| قابلیت | گزینه‌ها |
+| --- | --- |
+| زمان‌بندی | شروع فوری یا در ساعت مشخص؛ توقف با تعداد کلیک یا زمان پایان |
+| فاصلهٔ کلیک‌ها | فاصلهٔ ثابت یا بازهٔ تصادفی؛ برای فاصلهٔ ثابت حداقل و حداکثر را برابر بگذارید |
+| نوع و محل کلیک | کلیک چپ، راست یا دابل‌کلیک؛ در مرکز کادر یا نقطه‌ای تصادفی در آن |
+| گزارش زنده | تعداد کلیک‌ها، زمان، خطاها و دکمهٔ توقف |
 
-| قابلیت | توضیحات |
-| :--- | :--- |
-| 🎯 انتخاب ناحیه | رسم کادر با ماوس و تأیید پیش‌نمایش |
-| 🔍 تشخیص متن | استخراج متن DOM و تشخیص متن تصویر با OCR فارسی و انگلیسی |
-| ⏱️ زمان‌بندی | تعیین زمان شروع و پایان، تعداد کلیک و فاصله ثابت یا تصادفی؛ تنظیم خودکار فاصله بر اساس زمان و تعداد |
-| 🖱️ کنترل کلیک | کلیک چپ، راست یا دابل‌کلیک؛ در مرکز یا نقطه‌ای تصادفی از ناحیه |
-| ⚙️ دو حالت اجرا | ارسال رویداد ورودی از طریق CDP یا شبیه‌سازی کلیک |
-| 📊 داشبورد زنده | نمایش تعداد کلیک‌ها، زمان سپری‌شده، زمان باقی‌مانده، خطاها و گزارش عملیات |
-| 🔄 حفظ وضعیت | بازگشایی پنل و ادامه عملیات پس از بازخوانی صفحه |
-| 🔒 پردازش محلی | موتور OCR، مدل‌های زبان و فونت همراه افزونه؛ بدون نیاز به اینترنت برای OCR |
+## نصب از GitHub
 
-<a id="installation"></a>
+۱. [فایل ZIP پروژه](https://github.com/saghafiaa120-ai/Auto-clicker-extension/archive/refs/heads/master.zip) را دانلود و استخراج کنید.
 
-## نصب افزونه
+۲. در Chrome به `chrome://extensions` و در Edge به `edge://extensions` بروید.
 
-۱. پروژه را دانلود و فایل ZIP را استخراج کنید.
+۳. **Developer mode** و بعد **Load unpacked** را انتخاب کنید. پوشه‌ای را باز کنید که فایل [manifest.json](manifest.json) مستقیماً در آن قرار دارد، نه فایل ZIP یا پوشهٔ بالاتر.
 
-۲. صفحه مدیریت افزونه‌های مرورگر را باز کنید:
+۴. یک صفحهٔ وب معمولی را باز کنید و روی آیکون افزونه بزنید. در صورت نیاز آن را از منوی افزونه‌ها به نوار ابزار سنجاق کنید.
 
-</div>
+برای به‌روزرسانی نصب دستی، عملیات فعال را متوقف کنید، فایل‌های پوشهٔ نصب را با نسخهٔ تازه جایگزین کنید و در صفحهٔ افزونه‌ها **Reload** را بزنید. سپس تب موردنظر را بازخوانی کنید.
 
-| Browser | Address |
-| :--- | :--- |
-| Google Chrome | `chrome://extensions` |
-| Microsoft Edge | `edge://extensions` |
+## اولین اجرا
 
-<div dir="rtl">
+۱. روی صفحه‌ای که اجازهٔ آزمایش آن را دارید، «انتخاب ناحیه روی صفحه» را بزنید و دور یک دکمهٔ آزمایشی کادر بکشید. با **Esc** می‌توانید انتخاب را لغو کنید.
 
-۳. گزینه **Developer mode** را فعال کنید.
+۲. پیش‌نمایش و متن را بررسی و ناحیه را تأیید کنید.
 
-۴. روی **Load unpacked** کلیک کرده و پوشه‌ای را انتخاب کنید که فایل `manifest.json` در آن قرار دارد.
+۳. برای یک آزمایش کوتاه، شروع فوری، ۳ کلیک، فاصلهٔ ثابت ۱۰۰۰ میلی‌ثانیه و کلیک در مرکز را انتخاب کنید. اگر زمان پایان را غیرفعال می‌کنید، تعداد کلیک باید محدود بماند.
 
-۵. در صورت نیاز، آیکون افزونه را از منوی Extensions به نوار ابزار سنجاق کنید.
+۴. عملیات را شروع کنید و شمارنده را در پنل ببینید. دکمهٔ «توقف عملیات» اجرای فعال را متوقف می‌کند.
 
-## شروع کار
+## حالت‌های اجرا و محدودیت‌ها
 
-**انتخاب ناحیه ← بررسی پیش‌نمایش ← تنظیم زمان‌بندی ← شروع عملیات**
+- **شبیه‌سازی:** رویدادهای کلیک را در صفحه می‌فرستد و به اتصال دیباگر نیاز ندارد.
+- **CDP:** ورودی را از طریق Chrome DevTools Protocol می‌فرستد. مرورگر ممکن است هنگام اتصال نوار اشکال‌زدایی نشان دهد.
+- پنل در صفحات داخلی مرورگر مثل `chrome://` و `edge://` یا فروشگاه افزونه‌ها باز نمی‌شود.
+- اگر OCR نتیجه‌ای نداد، تب را فعال نگه دارید، کل متن را در قسمت قابل‌مشاهدهٔ صفحه قرار دهید و کادر را دوباره انتخاب کنید. اگر جای دکمه با تغییر چیدمان صفحه جابه‌جا شد، ناحیه را دوباره انتخاب کنید.
+- افزونه به یک تب مشخص وابسته است. بستن آن تب اجرای فعال را متوقف می‌کند. بازخوانی صفحه الزاماً عملیات را متوقف نمی‌کند؛ برای توقف از دکمهٔ خود پنل استفاده کنید.
+- از افزونه فقط روی صفحه‌ها و کارهایی استفاده کنید که اجازهٔ خودکارسازی آن‌ها را دارید.
 
-1. صفحه وب موردنظر را باز کنید و روی آیکون افزونه بزنید.
-2. «انتخاب ناحیه روی صفحه» را انتخاب کرده و کادر موردنظر را رسم کنید. برای لغو، کلید Esc را بزنید.
-3. متن صفحه و در صورت نیاز متن تصویر (OCR) را بررسی و ناحیه را تأیید کنید.
-4. زمان‌بندی، تعداد، فاصله و نوع کلیک را تنظیم کنید.
-5. عملیات را آغاز کنید. در هر لحظه می‌توانید آن را متوقف کنید.
+## حریم خصوصی و مجوزها
 
-> [!NOTE]
-> حالت CDP ممکن است نوار اطلاع‌رسانی اشکال‌زدایی مرورگر را نمایش دهد. این رفتار طبیعی مرورگر است. حالت شبیه‌سازی به این نوار نیاز ندارد.
-
-## معماری پروژه
-
-</div>
-
-```text
-autoclicker-extension/
-├── manifest.json        # Extension configuration
-├── background.js        # Scheduling, capture and CDP input
-├── content/
-│   └── content.js       # In-page UI and region selection
-├── offscreen/           # Background OCR document
-├── vendor/
-│   ├── tesseract/       # Tesseract.js
-│   ├── core/            # Offline WASM engine
-│   └── lang/            # Persian and English language models
-├── assets/fonts/        # Vazirmatn font
-└── icons/               # Extension branding
-```
-
-<div dir="rtl">
-
-## دسترسی‌ها
+OCR روی دستگاه انجام می‌شود. موتور و مدل‌های فارسی و انگلیسی همراه افزونه‌اند و تصویر برای OCR به سرویس بیرونی فرستاده نمی‌شود. تنظیمات و وضعیت عملیات در حافظهٔ محلی افزونه ذخیره می‌شوند.
 
 | مجوز | کاربرد |
-| :--- | :--- |
-| `activeTab`, `tabs`, `scripting` | دسترسی به تب و تزریق رابط |
-| `storage` | ذخیره تنظیمات و وضعیت |
-| `alarms` | زمان‌بندی عملیات |
-| `offscreen` | اجرای OCR در پس‌زمینه |
-| `debugger` | ارسال رویداد ورودی در حالت CDP |
-| `<all_urls>` | امکان اجرا در صفحات وب مجاز |
-
-## تست‌ها
-
-نتایج ثبت‌شده در مستندات قبلی پروژه برای Chromium:
-
-- استخراج متن «دکمه آزمایشی» از DOM و تصویر.
-- ثبت ۵ کلیک در حالت CDP و پایان خودکار عملیات.
-- ثبت ۱۶ کلیک در حالت شبیه‌سازی و توقف موفق دستی.
-
-## رفع مشکلات رایج
-
-<details>
-<summary>پنل افزونه باز نمی‌شود</summary>
-
-صفحات داخلی مرورگر مانند `chrome://` و `edge://` و فروشگاه افزونه‌ها امکان تزریق پنل را ندارند.
-
-</details>
-
-<details>
-<summary>کلیک‌ها اثر نمی‌کنند</summary>
-
-فعال بودن تب و حالت اجرای انتخاب‌شده را بررسی کنید. فقط در صفحاتی که اجازه خودکارسازی آن‌ها را دارید از افزونه استفاده کنید.
-
-</details>
-
-<details>
-<summary>OCR متنی نمایش نمی‌دهد</summary>
-
-اطمینان حاصل کنید که ناحیه در بخش قابل مشاهده صفحه قرار دارد و متن به‌اندازه کافی واضح است.
-
-</details>
-
-<details>
-<summary>نوار اشکال‌زدایی مرورگر نمایش داده می‌شود</summary>
-
-این نوار مربوط به حالت CDP است. برای اجرای بدون اتصال دیباگر، حالت شبیه‌سازی را انتخاب کنید.
-
-</details>
+| --- | --- |
+| `activeTab`، `tabs`، `scripting` | دسترسی به تب، نمایش پنل و گرفتن پیش‌نمایش از بخش قابل‌مشاهده |
+| `storage`، `alarms` | ذخیرهٔ تنظیمات و وضعیت و پشتیبانی از زمان‌بندی |
+| `offscreen` | برش تصویر و اجرای OCR خارج از پنل |
+| `debugger` | ارسال ورودی در حالت CDP |
+| `<all_urls>` | دسترسی میزبان برای کار روی صفحات وب مجاز؛ محدودیت‌های مرورگر همچنان برقرارند |
 
 </div>
 
----
+## English quick start
 
-## English overview
+Smart Auto Clicker is a Chrome and Edge extension with a Persian interface. Select a region, preview its page text or run offline Persian/English OCR, then schedule clicks within that region.
 
-Smart Auto Clicker is a Chrome, Edge and Chromium browser extension featuring region selection, DOM text extraction, offline Persian/English OCR, configurable click scheduling, simulated or CDP-based input, and live execution statistics.
+1. [Download and extract the ZIP](https://github.com/saghafiaa120-ai/Auto-clicker-extension/archive/refs/heads/master.zip).
+2. Open `chrome://extensions` or `edge://extensions`. Enable **Developer mode**, choose **Load unpacked**, and select the folder containing `manifest.json`.
+3. Open an ordinary web page you’re authorized to test. Click the extension icon, draw a rectangle, review the preview, and confirm the selection.
+4. Set a click count or an end time, choose an interval, and start. Use **Stop** in the panel to end the run. The two interval values must match for a fixed delay.
 
-**Installation:** Download and extract the repository, open your browser's extensions page, enable Developer mode, select Load unpacked, and choose the directory containing `manifest.json`.
+If the panel won’t open, try a normal web tab rather than a browser settings or extensions-store page. If OCR returns no text, keep the target tab active and make sure the text is fully visible when you select it.
 
-## Responsible use
+## Project layout
 
-Use this extension only on websites and workflows where you have permission to automate interactions.
+| Path | Purpose |
+| --- | --- |
+| [`manifest.json`](manifest.json) | Manifest V3 configuration and permissions |
+| [`background.js`](background.js) | Tab capture, scheduling, and CDP input |
+| [`content/content.js`](content/content.js) | In-page panel, region selection, and simulated clicks |
+| [`offscreen/offscreen.js`](offscreen/offscreen.js) | Local image cropping and OCR |
+| [`vendor/`](vendor/) | Bundled Tesseract.js, WASM, and language data |
 
----
+## Report an issue
 
-<div align="center">
-
-**Smart Auto Clicker**
-
-If this project is useful to you, consider giving it a ⭐.
-
-</div>
+[Open an issue](https://github.com/saghafiaa120-ai/Auto-clicker-extension/issues) with your browser and extension versions, the click mode, steps to reproduce, and any visible error. Remove private page content from screenshots or logs before sharing them.
