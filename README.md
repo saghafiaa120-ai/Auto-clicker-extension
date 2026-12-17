@@ -2,7 +2,9 @@
 
 <img src="assets/readme-banner.webp" alt="اتوکلیکر هوشمند — Smart Auto Clicker" width="100%">
 
-<br>
+# اتوکلیکر هوشمند | Smart Auto Clicker
+
+**Offline browser automation extension for Chromium**
 
 ![Chrome](https://img.shields.io/badge/Chrome-Supported-4285F4?style=flat-square&logo=googlechrome&logoColor=white)
 ![Edge](https://img.shields.io/badge/Edge-Supported-0078D7?style=flat-square&logo=microsoftedge&logoColor=white)
